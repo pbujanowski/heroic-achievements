@@ -1,6 +1,7 @@
 {
   "include": ["main.py", "scripts", "tests"],
   "exclude": [".venv", "backend", "dist", "node_modules", "out"],
+  "extraPaths": ["py_modules"],
   "pythonVersion": "3.9",
   "typeCheckingMode": "basic",
   "reportMissingModuleSource": "none"

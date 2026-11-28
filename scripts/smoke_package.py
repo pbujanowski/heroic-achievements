@@ -12,11 +12,11 @@ REQUIRED_ENTRIES = {
     "heroic-gog-achievements/main.py",
     "heroic-gog-achievements/plugin.json",
     "heroic-gog-achievements/dist/index.js",
-    "heroic-gog-achievements/plugin_backend/__init__.py",
-    "heroic-gog-achievements/plugin_backend/comet.py",
-    "heroic-gog-achievements/plugin_backend/gog_api.py",
-    "heroic-gog-achievements/plugin_backend/models.py",
-    "heroic-gog-achievements/plugin_backend/plugin.py",
+    "heroic-gog-achievements/py_modules/plugin_backend/__init__.py",
+    "heroic-gog-achievements/py_modules/plugin_backend/comet.py",
+    "heroic-gog-achievements/py_modules/plugin_backend/gog_api.py",
+    "heroic-gog-achievements/py_modules/plugin_backend/models.py",
+    "heroic-gog-achievements/py_modules/plugin_backend/plugin.py",
 }
 
 
@@ -41,7 +41,7 @@ def main() -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             plugin_zip.extractall(temp_dir)
             plugin_path = Path(temp_dir) / "heroic-gog-achievements"
-            sys.path.insert(0, str(plugin_path))
+            sys.path[:0] = [str(plugin_path), str(plugin_path / "py_modules")]
             decky_stub = types.ModuleType("decky")
             setattr(decky_stub, "logger", logging.getLogger("package-smoke"))
             sys.modules["decky"] = decky_stub
