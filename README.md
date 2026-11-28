@@ -5,7 +5,7 @@ A lightweight [Decky Loader](https://github.com) plugin for Steam Deck that disp
 ## Features
 
 - **Real-time Comet Log Monitoring:** Watches Heroic's integrated [Comet](https://github.com) runner log (`comet.log`) in real time with zero performance overhead.
-- **Achievement Metadata:** Fetches achievement names, descriptions, and icons from the GOG Gameplay API using your active Heroic GOG session and the API's default language.
+- **Localized Achievement Metadata:** Fetches achievement names, descriptions, and icons from the GOG Gameplay API using the selected plugin language (English or Polish).
 - **Multi-language Support:** The plugin UI and notification text support **English** (default) and **Polish**, switchable directly from the Quick Access Menu (`...`).
 - **Flatpak & Native Support:** Automatically detects Heroic Games Launcher installed via Flatpak (Discover Store) or native/AppImage paths.
 - **Offline Fallback:** If offline or if API metadata is unavailable, seamlessly falls back to the achievement name reported by Comet.
@@ -80,7 +80,7 @@ echo '[2026-11-27T14:00:00Z INFO  comet::api::handlers::communication_service] U
 
 1. When you play a GOG game via Heroic, Heroic runs **Comet** in the background to handle GOG Galaxy SDK calls.
 2. When an achievement is triggered, Comet writes `Unlocking achievement <KEY>, <NAME>` to `comet.log`.
-3. The plugin's Python backend tails `comet.log`, identifies the active game's `client_id`, queries `gameplay.gog.com` using your local Heroic GOG token (`gog_store/auth.json`) for achievement metadata and icon URLs, and emits an event to the Decky frontend.
+3. The plugin's Python backend tails `comet.log`, identifies the active game's `client_id`, queries `gameplay.gog.com` using your local Heroic GOG token (`gog_store/auth.json`) and the selected interface language for achievement metadata and icon URLs, and emits an event to the Decky frontend.
 4. The React frontend renders a native Steam notification (`toaster.toast`) with the trophy icon, achievement title, and description.
 
 ## License

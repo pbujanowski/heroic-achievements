@@ -184,7 +184,7 @@ class GOGAchievementTests(unittest.TestCase):
         )
         self.assertEqual(fetch.call_args.args[1], "token")
 
-    def test_achievement_request_uses_default_language(self) -> None:
+    def test_achievement_request_uses_selected_language(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
         response = MagicMock()
         response.__enter__.return_value = response
@@ -197,14 +197,62 @@ class GOGAchievementTests(unittest.TestCase):
                 service._fetch_json(
                     "https://gameplay.gog.com/clients/456/users/123/achievements",
                     "token",
+                    "pl",
                 )
 
         request = urlopen.call_args.args[0]
-        self.assertNotIn(
-            "accept-language", {header.lower() for header in request.headers}
-        )
+        headers = {header.lower(): value for header, value in request.headers.items()}
+        self.assertEqual(headers["x-gog-lc"], "pl-PL")
         self.assertEqual(request.get_header("User-agent"), "GalaxyClient/2.0.45")
         self.assertEqual(request.get_header("Authorization"), "Bearer token")
+
+    def test_achievement_cache_is_separate_for_each_language(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        english_response = {
+            "items": [
+                {"achievement_key": "EXAMPLE_1", "name": "English name"},
+            ]
+        }
+        polish_response = {
+            "items": [
+                {"achievement_key": "EXAMPLE_1", "name": "Polska nazwa"},
+            ]
+        }
+
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(
+                service,
+                "_fetch_json",
+                side_effect=[english_response, polish_response],
+            ) as fetch:
+                english = service.get_achievement_metadata(
+                    "456", "EXAMPLE_1", "Fallback"
+                )
+                service.set_language("pl")
+                polish = service.get_achievement_metadata(
+                    "456", "EXAMPLE_1", "Fallback"
+                )
+                service.set_language("en")
+                cached_english = service.get_achievement_metadata(
+                    "456", "EXAMPLE_1", "Fallback"
+                )
+
+        self.assertEqual(english["name"], "English name")
+        self.assertEqual(polish["name"], "Polska nazwa")
+        self.assertEqual(cached_english["name"], "English name")
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args_list[0].args[2], "en")
+        self.assertEqual(fetch.call_args_list[1].args[2], "pl")
+
+    def test_unsupported_language_is_rejected_without_changing_language(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+
+        with self.assertRaisesRegex(ValueError, "Unsupported achievement language"):
+            service.set_language("de")
+
+        self.assertEqual(service.language, "en")
 
     def test_invalid_api_metadata_fields_use_safe_string_fallbacks(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))

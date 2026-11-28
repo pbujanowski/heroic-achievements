@@ -1,7 +1,7 @@
 import { addEventListener, definePlugin, removeEventListener } from "@decky/api";
 import { useState } from "react";
 import { FaTrophy } from "react-icons/fa";
-import type { AchievementEvent } from "./api";
+import { type AchievementEvent, setPluginLanguage } from "./api";
 import { PluginContent } from "./components/PluginContent";
 import { showAchievementToast } from "./notifications";
 import { isLanguage, type Language, translations } from "./translations";
@@ -12,10 +12,19 @@ export default definePlugin(() => {
   const savedLang = localStorage.getItem(STORAGE_KEY);
   let currentLang: Language = isLanguage(savedLang) ? savedLang : "en";
 
+  const syncLanguage = (language: Language) => {
+    void setPluginLanguage(language).catch((error: unknown) => {
+      console.error("Failed to set achievement language:", error);
+    });
+  };
+
   const handleLanguageChange = (newLang: Language) => {
     currentLang = newLang;
     localStorage.setItem(STORAGE_KEY, newLang);
+    syncLanguage(newLang);
   };
+
+  syncLanguage(currentLang);
 
   const listener = addEventListener<[data: AchievementEvent]>(
     "gog_achievement",

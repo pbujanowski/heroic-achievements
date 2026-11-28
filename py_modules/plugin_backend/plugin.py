@@ -62,6 +62,9 @@ class Plugin:
     ) -> AchievementMetadata:
         return self.gog_api.get_achievement_metadata(client_id, ach_key, fallback_name)
 
+    def set_language(self, language: str) -> None:
+        self.gog_api.set_language(language)
+
     async def watch_comet_log(self) -> None:
         current_path: Optional[str] = None
         file_handle: Optional[TextIO] = None
