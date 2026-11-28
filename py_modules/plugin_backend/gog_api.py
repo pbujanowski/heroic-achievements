@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, Iterator, Optional, Sequence, Tuple
 
-from plugin_backend.models import AchievementCache, AchievementMetadata
+from plugin_backend.models import AchievementCache, AchievementMetadata, Language
 
 HEROIC_GOG_AUTH_PATHS = [
     os.path.expanduser(
@@ -14,6 +14,10 @@ HEROIC_GOG_AUTH_PATHS = [
     ),
     os.path.expanduser("~/.config/heroic/gog_store/auth.json"),
 ]
+LANGUAGE_LOCALES: Dict[str, Tuple[Language, str]] = {
+    "en": ("en", "en-US"),
+    "pl": ("pl", "pl-PL"),
+}
 
 
 def iter_auth_entries(value: Any) -> Iterator[Dict[str, Any]]:
@@ -70,6 +74,13 @@ class GOGAchievementService:
         self.logger = logger
         self.auth_paths = auth_paths
         self.achievements_cache: AchievementCache = {}
+        self.language: Language = "en"
+
+    def set_language(self, language: str) -> None:
+        preference = LANGUAGE_LOCALES.get(language)
+        if preference is None:
+            raise ValueError(f"Unsupported achievement language: {language}")
+        self.language = preference[0]
 
     def _get_heroic_gog_auth(self) -> Tuple[Optional[str], Optional[str]]:
         return read_heroic_gog_auth(self.auth_paths, self.logger)
@@ -93,10 +104,12 @@ class GOGAchievementService:
         self,
         url: str,
         token: Optional[str] = None,
+        language: Language = "en",
     ) -> Any:
         headers = {
             "User-Agent": "GalaxyClient/2.0.45",
             "Accept": "application/json",
+            "X-Gog-Lc": LANGUAGE_LOCALES[language][1],
         }
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -112,7 +125,9 @@ class GOGAchievementService:
         ach_key: str,
         fallback_name: str,
     ) -> AchievementMetadata:
-        if client_id and client_id not in self.achievements_cache:
+        language = self.language
+        cache_key = (client_id, language) if client_id else None
+        if client_id and cache_key not in self.achievements_cache:
             try:
                 token, user_id = self._get_heroic_gog_auth()
                 if not token or not user_id:
@@ -130,7 +145,7 @@ class GOGAchievementService:
                     achievements_url,
                     bool(token),
                 )
-                achievement_data = self._fetch_json(achievements_url, token)
+                achievement_data = self._fetch_json(achievements_url, token, language)
                 if not isinstance(achievement_data, dict):
                     raise ValueError(
                         "GOG achievements API returned a non-object response"
@@ -166,11 +181,12 @@ class GOGAchievementService:
                             "description": description,
                             "icon_url": icon,
                         }
-                self.achievements_cache[client_id] = mapped
+                self.achievements_cache[(client_id, language)] = mapped
                 self.logger.info(
-                    "Cached %s achievements for client_id=%s.",
+                    "Cached %s achievements for client_id=%s, language=%s.",
                     len(mapped),
                     client_id,
+                    language,
                 )
             except (
                 urllib.error.URLError,
@@ -182,7 +198,9 @@ class GOGAchievementService:
                     "Failed to fetch achievements from GOG API: %s", error
                 )
 
-        cached_game = self.achievements_cache.get(client_id, {}) if client_id else {}
+        cached_game = (
+            self.achievements_cache.get(cache_key, {}) if cache_key is not None else {}
+        )
         if ach_key in cached_game:
             return cached_game[ach_key]
 

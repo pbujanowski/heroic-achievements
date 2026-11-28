@@ -1,4 +1,6 @@
-from typing import Dict, TypedDict
+from typing import Dict, Literal, Tuple, TypedDict
+
+Language = Literal["en", "pl"]
 
 
 class AchievementMetadata(TypedDict):
@@ -13,4 +15,4 @@ class AchievementEventPayload(TypedDict):
     icon_url: str
 
 
-AchievementCache = Dict[str, Dict[str, AchievementMetadata]]
+AchievementCache = Dict[Tuple[str, Language], Dict[str, AchievementMetadata]]

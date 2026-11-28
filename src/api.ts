@@ -1,4 +1,5 @@
 import { call } from "@decky/api";
+import type { Language } from "./translations";
 
 export interface PluginStatus {
   active_log: string | null;
@@ -13,4 +14,8 @@ export interface AchievementEvent {
 
 export function getPluginStatus(): Promise<PluginStatus> {
   return call<[], PluginStatus>("get_status");
+}
+
+export function setPluginLanguage(language: Language): Promise<void> {
+  return call<[language: Language], void>("set_language", language);
 }

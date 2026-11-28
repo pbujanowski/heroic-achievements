@@ -10,9 +10,10 @@ STAGING_ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip.tmp"
 
 
 def main() -> None:
-    root_files = ["main.py", "plugin.json", "package.json"]
+    root_files = ["main.py", "plugin.json", "package.json", "README.md", "LICENSE"]
     dist_dir = ROOT / "dist"
     backend_dir = ROOT / "py_modules" / "plugin_backend"
+    icon_path = ROOT / "assets" / "icon.png"
 
     for relative_path in root_files:
         if not (ROOT / relative_path).is_file():
@@ -21,6 +22,8 @@ def main() -> None:
         raise FileNotFoundError(f"Build output directory not found: {dist_dir}")
     if not backend_dir.is_dir():
         raise FileNotFoundError(f"Backend directory not found: {backend_dir}")
+    if not icon_path.is_file():
+        raise FileNotFoundError(f"Plugin icon not found: {icon_path}")
 
     backend_files = sorted(backend_dir.glob("*.py"))
     if not backend_files:
@@ -39,6 +42,11 @@ def main() -> None:
                     ROOT / relative_path,
                     arcname=f"{PLUGIN_NAME}/{relative_path}",
                 )
+
+            plugin_zip.write(
+                icon_path,
+                arcname=f"{PLUGIN_NAME}/assets/icon.png",
+            )
 
             for file_path in sorted(
                 path for path in dist_dir.rglob("*") if path.is_file()
