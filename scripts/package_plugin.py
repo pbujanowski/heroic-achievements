@@ -12,7 +12,7 @@ STAGING_ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip.tmp"
 def main() -> None:
     root_files = ["main.py", "plugin.json", "package.json"]
     dist_dir = ROOT / "dist"
-    backend_dir = ROOT / "plugin_backend"
+    backend_dir = ROOT / "py_modules" / "plugin_backend"
 
     for relative_path in root_files:
         if not (ROOT / relative_path).is_file():
@@ -52,7 +52,7 @@ def main() -> None:
             for file_path in backend_files:
                 plugin_zip.write(
                     file_path,
-                    arcname=f"{PLUGIN_NAME}/plugin_backend/{file_path.name}",
+                    arcname=f"{PLUGIN_NAME}/py_modules/plugin_backend/{file_path.name}",
                 )
 
         os.replace(STAGING_ARCHIVE_PATH, ARCHIVE_PATH)
