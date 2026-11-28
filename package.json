@@ -1,6 +1,6 @@
 {
   "name": "heroic-gog-achievements",
-  "version": "0.0.3",
+  "version": "0.1.0",
   "description": "Plugin for displaying GOG achievements in Decky.",
   "type": "module",
   "scripts": {
@@ -24,7 +24,9 @@
   "keywords": [
     "decky",
     "plugin",
-    "plugin-template",
+    "heroic",
+    "gog",
+    "achievements",
     "steam-deck",
     "deck"
   ],

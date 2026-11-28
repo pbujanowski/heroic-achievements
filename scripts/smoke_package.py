@@ -11,6 +11,10 @@ ARCHIVE = ROOT / "out" / "heroic-gog-achievements.zip"
 REQUIRED_ENTRIES = {
     "heroic-gog-achievements/main.py",
     "heroic-gog-achievements/plugin.json",
+    "heroic-gog-achievements/package.json",
+    "heroic-gog-achievements/README.md",
+    "heroic-gog-achievements/LICENSE",
+    "heroic-gog-achievements/assets/icon.png",
     "heroic-gog-achievements/dist/index.js",
     "heroic-gog-achievements/py_modules/plugin_backend/__init__.py",
     "heroic-gog-achievements/py_modules/plugin_backend/comet.py",
