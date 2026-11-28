@@ -4,8 +4,7 @@
   "flags": ["debug", "_root"],
   "api_version": 1,
   "publish": {
-    "tags": ["template", "root"],
-    "description": "Plugin for displaying GOG achievements in Decky.",
-    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+    "tags": ["gog", "heroic", "comet", "achievements"],
+    "description": "Displays native Steam notifications with achievement details and icons for GOG games launched via Heroic Games Launcher."
   }
 }

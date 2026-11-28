@@ -1,0 +1,282 @@
+import importlib
+import json
+import logging
+import sys
+import unittest
+from types import ModuleType, SimpleNamespace
+from unittest.mock import MagicMock, mock_open, patch
+
+from plugin_backend import comet
+from plugin_backend.gog_api import GOGAchievementService, iter_auth_entries
+
+decky_stub = ModuleType("decky")
+setattr(decky_stub, "logger", logging.getLogger("test.decky"))
+with patch.dict(sys.modules, {"decky": decky_stub}):
+    main = importlib.import_module("main")
+
+
+class LoaderEntryPointTests(unittest.TestCase):
+    def test_main_exports_plugin(self) -> None:
+        self.assertEqual(main.Plugin.__module__, "plugin_backend.plugin")
+
+
+class AuthEntryTests(unittest.TestCase):
+    def test_iter_auth_entries_finds_nested_dicts_and_list_items(self) -> None:
+        auth_data = {
+            "client": {
+                "access_token": "token",
+                "accounts": [{"userId": "123"}, {"user_id": "456"}],
+            }
+        }
+
+        entries = list(iter_auth_entries(auth_data))
+
+        self.assertEqual(len(entries), 4)
+        self.assertEqual(entries[1]["access_token"], "token")
+        self.assertEqual(entries[2]["userId"], "123")
+        self.assertEqual(entries[3]["user_id"], "456")
+
+    def test_iter_auth_entries_ignores_non_object_values(self) -> None:
+        self.assertEqual(list(iter_auth_entries(["not", "an", "object"])), [])
+
+    def test_reads_credentials_from_supported_nested_auth_fields(self) -> None:
+        auth_data = {
+            "account": {
+                "accessToken": "token",
+                "userID": 123,
+            }
+        }
+        with patch("builtins.open", mock_open(read_data=json.dumps(auth_data))):
+            with patch("os.path.exists", return_value=True):
+                credentials = GOGAchievementService(
+                    logging.getLogger("test.gog")
+                )._get_heroic_gog_auth()
+
+        self.assertEqual(credentials, ("token", "123"))
+
+
+class CometLogTests(unittest.TestCase):
+    def test_extract_last_client_id_returns_most_recent_match(self) -> None:
+        log_path = "comet.log"
+        with patch(
+            "builtins.open",
+            mock_open(
+                read_data=(
+                    "Client identified as 111\n"
+                    "Unrelated log line\n"
+                    "Client identified as 222\n"
+                )
+            ),
+        ):
+            client_id = comet.extract_last_client_id(log_path)
+
+        self.assertEqual(client_id, "222")
+
+    def test_extract_last_client_id_returns_none_without_match(self) -> None:
+        with patch("builtins.open", mock_open(read_data="No game started\n")):
+            client_id = comet.extract_last_client_id("comet.log")
+
+        self.assertIsNone(client_id)
+
+    def test_parse_comet_line_extracts_unlock_and_client_id(self) -> None:
+        client_id, achievement = comet.parse_comet_line(
+            "Client identified as 123; Unlocking achievement EXAMPLE_1, Example achievement"
+        )
+
+        self.assertEqual(client_id, "123")
+        self.assertEqual(
+            achievement, comet.AchievementUnlock("EXAMPLE_1", "Example achievement")
+        )
+
+    def test_find_latest_comet_log_selects_most_recent_existing_path(self) -> None:
+        with patch("plugin_backend.comet.os.path.exists", return_value=True):
+            with patch("plugin_backend.comet.os.stat"):
+                with patch(
+                    "plugin_backend.comet.os.path.getmtime",
+                    side_effect={"older.log": 1, "newer.log": 2}.get,
+                ):
+                    latest = comet.find_latest_comet_log(["older.log", "newer.log"])
+
+        self.assertEqual(latest, "newer.log")
+
+
+class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retries_open_after_transient_log_error(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        log_file = mock_open(read_data="").return_value
+        log_file.tell.return_value = 0
+        log_file.readline.return_value = ""
+        open_calls = 0
+        sleep_calls = 0
+
+        def open_log(*args: object, **kwargs: object):
+            nonlocal open_calls
+            open_calls += 1
+            if open_calls == 1:
+                raise OSError("temporary open failure")
+            plugin.running = False
+            return log_file
+
+        async def sleep(_delay: float) -> None:
+            nonlocal sleep_calls
+            sleep_calls += 1
+            if sleep_calls == 2:
+                plugin.running = False
+
+        with patch.object(plugin, "_find_latest_comet_log", return_value="comet.log"):
+            with patch("plugin_backend.plugin.os.stat") as stat:
+                stat.return_value = SimpleNamespace(st_ino=1, st_size=0)
+                with patch(
+                    "plugin_backend.plugin.open", side_effect=open_log, create=True
+                ):
+                    with patch.object(
+                        plugin, "_extract_last_client_id", return_value=None
+                    ):
+                        with patch(
+                            "plugin_backend.plugin.asyncio.sleep",
+                            new=sleep,
+                        ):
+                            await plugin.watch_comet_log()
+
+        self.assertEqual(open_calls, 2)
+        self.assertEqual(plugin.active_log_path, "comet.log")
+
+
+class GOGAchievementTests(unittest.TestCase):
+    def test_achievement_metadata_is_cached_and_missing_key_uses_fallback(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE_1",
+                    "name": "Example achievement",
+                    "description": "Example description",
+                    "image_url_unlocked": "//cdn.example/icon.png",
+                }
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(service, "_fetch_json", return_value=response) as fetch:
+                metadata = service.get_achievement_metadata(
+                    "456", "EXAMPLE_1", "Fallback"
+                )
+                with self.assertLogs("test.gog", level="WARNING"):
+                    missing = service.get_achievement_metadata(
+                        "456", "MISSING", "Fallback"
+                    )
+
+        self.assertEqual(
+            metadata,
+            {
+                "name": "Example achievement",
+                "description": "Example description",
+                "icon_url": "https://cdn.example/icon.png",
+            },
+        )
+        self.assertEqual(missing["name"], "Fallback")
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(
+            fetch.call_args.args[0],
+            "https://gameplay.gog.com/clients/456/users/123/achievements",
+        )
+        self.assertEqual(fetch.call_args.args[1], "token")
+
+    def test_achievement_request_uses_default_language(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b"{}"
+
+        with patch(
+            "plugin_backend.gog_api.urllib.request.urlopen", return_value=response
+        ) as urlopen:
+            with patch.object(service, "_get_ssl_context", return_value=None):
+                service._fetch_json(
+                    "https://gameplay.gog.com/clients/456/users/123/achievements",
+                    "token",
+                )
+
+        request = urlopen.call_args.args[0]
+        self.assertNotIn(
+            "accept-language", {header.lower() for header in request.headers}
+        )
+        self.assertEqual(request.get_header("User-agent"), "GalaxyClient/2.0.45")
+        self.assertEqual(request.get_header("Authorization"), "Bearer token")
+
+    def test_invalid_api_metadata_fields_use_safe_string_fallbacks(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE_2",
+                    "name": 42,
+                    "description": None,
+                    "image_url_unlocked": ["invalid"],
+                    "image_url_locked": "//cdn.example/locked.png",
+                }
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(service, "_fetch_json", return_value=response):
+                metadata = service.get_achievement_metadata(
+                    "456", "EXAMPLE_2", "Fallback"
+                )
+
+        self.assertEqual(
+            metadata,
+            {
+                "name": "EXAMPLE_2",
+                "description": "",
+                "icon_url": "https://cdn.example/locked.png",
+            },
+        )
+
+    def test_api_failure_is_retried_on_the_next_lookup(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE_3",
+                    "name": "Recovered",
+                }
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(
+                service,
+                "_fetch_json",
+                side_effect=[TimeoutError("temporary failure"), response],
+            ) as fetch:
+                with self.assertLogs("test.gog", level="ERROR"):
+                    fallback = service.get_achievement_metadata(
+                        "456", "EXAMPLE_3", "Fallback"
+                    )
+                recovered = service.get_achievement_metadata(
+                    "456", "EXAMPLE_3", "Fallback"
+                )
+
+        self.assertEqual(fallback["name"], "Fallback")
+        self.assertEqual(recovered["name"], "Recovered")
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_unexpected_api_errors_are_not_silently_cached_as_fallbacks(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(
+                service, "_fetch_json", side_effect=RuntimeError("unexpected failure")
+            ):
+                with self.assertRaisesRegex(RuntimeError, "unexpected failure"):
+                    service.get_achievement_metadata("456", "EXAMPLE_3", "Fallback")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,66 @@
+import os
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN_NAME = "heroic-gog-achievements"
+OUTPUT_DIR = ROOT / "out"
+ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip"
+STAGING_ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip.tmp"
+
+
+def main() -> None:
+    root_files = ["main.py", "plugin.json", "package.json"]
+    dist_dir = ROOT / "dist"
+    backend_dir = ROOT / "plugin_backend"
+
+    for relative_path in root_files:
+        if not (ROOT / relative_path).is_file():
+            raise FileNotFoundError(f"Required package file not found: {relative_path}")
+    if not dist_dir.is_dir():
+        raise FileNotFoundError(f"Build output directory not found: {dist_dir}")
+    if not backend_dir.is_dir():
+        raise FileNotFoundError(f"Backend directory not found: {backend_dir}")
+
+    backend_files = sorted(backend_dir.glob("*.py"))
+    if not backend_files:
+        raise FileNotFoundError(f"No Python modules found in {backend_dir}")
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with ZipFile(
+            STAGING_ARCHIVE_PATH,
+            "w",
+            compression=ZIP_DEFLATED,
+            compresslevel=9,
+        ) as plugin_zip:
+            for relative_path in root_files:
+                plugin_zip.write(
+                    ROOT / relative_path,
+                    arcname=f"{PLUGIN_NAME}/{relative_path}",
+                )
+
+            for file_path in sorted(
+                path for path in dist_dir.rglob("*") if path.is_file()
+            ):
+                archive_path = Path("dist") / file_path.relative_to(dist_dir)
+                plugin_zip.write(
+                    file_path,
+                    arcname=f"{PLUGIN_NAME}/{archive_path.as_posix()}",
+                )
+
+            for file_path in backend_files:
+                plugin_zip.write(
+                    file_path,
+                    arcname=f"{PLUGIN_NAME}/plugin_backend/{file_path.name}",
+                )
+
+        os.replace(STAGING_ARCHIVE_PATH, ARCHIVE_PATH)
+    finally:
+        STAGING_ARCHIVE_PATH.unlink(missing_ok=True)
+
+    print(f"Created {ARCHIVE_PATH.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
