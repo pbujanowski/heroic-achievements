@@ -1,0 +1,7 @@
+{
+  "include": ["main.py", "scripts", "tests"],
+  "exclude": [".venv", "backend", "dist", "node_modules", "out"],
+  "pythonVersion": "3.9",
+  "typeCheckingMode": "basic",
+  "reportMissingModuleSource": "none"
+}

@@ -6,7 +6,16 @@
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -c -w",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "lint:frontend": "biome check src",
+    "typecheck:frontend": "tsc --noEmit",
+    "format:python:check": "ruff format --check main.py plugin_backend scripts tests",
+    "lint:python": "ruff check main.py plugin_backend scripts tests",
+    "typecheck:python": "pyright",
+    "test:python": "python3 -m unittest discover -s tests -v",
+    "test:package": "python3 scripts/smoke_package.py",
+    "check:python": "pnpm run format:python:check && pnpm run lint:python && pnpm run typecheck:python && pnpm run test:python",
+    "check": "pnpm run check:python && pnpm run lint:frontend && pnpm run typecheck:frontend && pnpm run build",
+    "package": "pnpm run build && node scripts/package_plugin.mjs"
   },
   "repository": {
     "type": "git",
@@ -26,9 +35,11 @@
   },
   "homepage": "https://github.com/pbujanowski/heroic-gog-achievements#readme",
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@decky/rollup": "^1.0.2",
-    "@decky/ui": "^4.11.0",
+    "@decky/ui": "^5.0.2",
     "@rollup/rollup-linux-x64-musl": "^4.53.3",
+    "@types/react-router": "5.1.20",
     "@types/react": "19.1.1",
     "@types/react-dom": "19.1.1",
     "@types/webpack": "^5.28.5",
@@ -37,15 +48,7 @@
   },
   "dependencies": {
     "@decky/api": "^1.1.3",
-    "react-icons": "^5.3.0",
+    "react-icons": "^5.7.0",
     "tslib": "^2.7.0"
-  },
-  "pnpm": {
-    "peerDependencyRules": {
-      "ignoreMissing": [
-        "react",
-        "react-dom"
-      ]
-    }
   }
 }

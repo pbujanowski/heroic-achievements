@@ -1,0 +1,157 @@
+import asyncio
+import os
+from typing import Optional, TextIO
+
+import decky
+from plugin_backend import comet
+from plugin_backend.gog_api import GOGAchievementService
+from plugin_backend.models import (
+    AchievementCache,
+    AchievementEventPayload,
+    AchievementMetadata,
+)
+
+
+class Plugin:
+    def __init__(self) -> None:
+        self.gog_api = GOGAchievementService(decky.logger)
+        self.monitoring_task: Optional[asyncio.Task] = None
+        self.running = False
+        self.active_log_path: Optional[str] = None
+        self.current_client_id: Optional[str] = None
+
+    @property
+    def achievements_cache(self) -> AchievementCache:
+        return self.gog_api.achievements_cache
+
+    async def _main(self) -> None:
+        if self.monitoring_task and not self.monitoring_task.done():
+            self.monitoring_task.cancel()
+            await asyncio.gather(self.monitoring_task, return_exceptions=True)
+        self.running = True
+        self.monitoring_task = asyncio.create_task(self.watch_comet_log())
+        decky.logger.info("Heroic GOG Achievements watcher started.")
+
+    async def _unload(self) -> None:
+        self.running = False
+        if self.monitoring_task and not self.monitoring_task.done():
+            self.monitoring_task.cancel()
+            await asyncio.gather(self.monitoring_task, return_exceptions=True)
+        self.monitoring_task = None
+        self.active_log_path = None
+        decky.logger.info("Heroic GOG Achievements watcher stopped.")
+
+    async def get_status(self) -> dict[str, object]:
+        found_logs = [path for path in comet.COMET_LOG_PATHS if os.path.exists(path)]
+        return {
+            "active_log": self.active_log_path,
+            "configured_files": found_logs,
+        }
+
+    def _find_latest_comet_log(self) -> Optional[str]:
+        return comet.find_latest_comet_log()
+
+    def _extract_last_client_id(self, log_path: str) -> Optional[str]:
+        return comet.extract_last_client_id(log_path, decky.logger)
+
+    def get_achievement_metadata(
+        self,
+        client_id: Optional[str],
+        ach_key: str,
+        fallback_name: str,
+    ) -> AchievementMetadata:
+        return self.gog_api.get_achievement_metadata(client_id, ach_key, fallback_name)
+
+    async def watch_comet_log(self) -> None:
+        current_path: Optional[str] = None
+        file_handle: Optional[TextIO] = None
+        current_inode: Optional[int] = None
+
+        try:
+            while self.running:
+                latest_path = self._find_latest_comet_log()
+
+                if not latest_path:
+                    await asyncio.sleep(2.0)
+                    continue
+
+                try:
+                    stat = os.stat(latest_path)
+                    if latest_path != current_path or stat.st_ino != current_inode:
+                        if file_handle:
+                            file_handle.close()
+
+                        current_path = latest_path
+                        current_inode = stat.st_ino
+                        self.active_log_path = current_path
+
+                        detected_cid = self._extract_last_client_id(current_path)
+                        if detected_cid:
+                            self.current_client_id = detected_cid
+
+                        file_handle = open(
+                            current_path,
+                            "r",
+                            encoding="utf-8",
+                            errors="ignore",
+                        )
+                        file_handle.seek(0, os.SEEK_END)
+                        decky.logger.info(
+                            f"Monitoring Comet log: {current_path} "
+                            f"(client_id={self.current_client_id})"
+                        )
+
+                    if file_handle is None:
+                        await asyncio.sleep(0.4)
+                        continue
+
+                    if file_handle.tell() > stat.st_size:
+                        file_handle.seek(0, os.SEEK_SET)
+
+                    line = file_handle.readline()
+                    if line:
+                        client_id, achievement = comet.parse_comet_line(line)
+                        if client_id:
+                            self.current_client_id = client_id
+                            decky.logger.info(
+                                f"Detected active GOG game client_id: "
+                                f"{self.current_client_id}"
+                            )
+
+                        if achievement:
+                            decky.logger.info(
+                                f"Achievement unlocked: key={achievement.key}, "
+                                f"name={achievement.fallback_name}, "
+                                f"client_id={self.current_client_id}"
+                            )
+
+                            loop = asyncio.get_running_loop()
+                            metadata = await loop.run_in_executor(
+                                None,
+                                self.get_achievement_metadata,
+                                self.current_client_id,
+                                achievement.key,
+                                achievement.fallback_name,
+                            )
+
+                            payload: AchievementEventPayload = {
+                                "title": metadata["name"],
+                                "description": metadata["description"],
+                                "icon_url": metadata["icon_url"],
+                            }
+                            await decky.emit("gog_achievement", payload)
+                    else:
+                        await asyncio.sleep(0.4)
+
+                except OSError as error:
+                    decky.logger.error(f"Error reading Comet log: {error}")
+                    if file_handle:
+                        file_handle.close()
+                        file_handle = None
+                    current_path = None
+                    current_inode = None
+                    self.active_log_path = None
+                    await asyncio.sleep(2.0)
+        finally:
+            if file_handle:
+                file_handle.close()
