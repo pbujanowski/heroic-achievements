@@ -9,7 +9,11 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, mock_open, patch
 
 from plugin_backend import comet
-from plugin_backend.gog_api import GOGAchievementService, iter_auth_entries
+from plugin_backend.gog_api import (
+    GOG_API_RETRY_COOLDOWN_SECONDS,
+    GOGAchievementService,
+    iter_auth_entries,
+)
 
 decky_stub = ModuleType("decky")
 setattr(decky_stub, "logger", logging.getLogger("test.decky"))
@@ -314,6 +318,22 @@ class GOGAchievementTests(unittest.TestCase):
         self.assertEqual(request.get_header("User-agent"), "GalaxyClient/2.0.45")
         self.assertEqual(request.get_header("Authorization"), "Bearer token")
 
+    def test_ssl_context_is_reused_between_api_requests(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        context = MagicMock()
+
+        with patch("plugin_backend.gog_api.os.path.exists", return_value=True):
+            with patch(
+                "plugin_backend.gog_api.ssl.create_default_context",
+                return_value=context,
+            ) as create_context:
+                first_context = service._get_ssl_context()
+                second_context = service._get_ssl_context()
+
+        self.assertIs(first_context, context)
+        self.assertIs(second_context, context)
+        create_context.assert_called_once()
+
     def test_achievement_cache_is_separate_for_each_language(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
         english_response = {
@@ -392,8 +412,9 @@ class GOGAchievementTests(unittest.TestCase):
             },
         )
 
-    def test_api_failure_is_retried_on_the_next_lookup(self) -> None:
+    def test_api_failure_is_retried_after_cooldown(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
+        current_time = [100.0]
         response = {
             "items": [
                 {
@@ -410,15 +431,24 @@ class GOGAchievementTests(unittest.TestCase):
                 "_fetch_json",
                 side_effect=[TimeoutError("temporary failure"), response],
             ) as fetch:
-                with self.assertLogs("test.gog", level="ERROR"):
-                    fallback = service.get_achievement_metadata(
+                with patch(
+                    "plugin_backend.gog_api.time.monotonic",
+                    side_effect=lambda: current_time[0],
+                ):
+                    with self.assertLogs("test.gog", level="ERROR"):
+                        fallback = service.get_achievement_metadata(
+                            "456", "EXAMPLE_3", "Fallback"
+                        )
+                    cooldown_fallback = service.get_achievement_metadata(
                         "456", "EXAMPLE_3", "Fallback"
                     )
-                recovered = service.get_achievement_metadata(
-                    "456", "EXAMPLE_3", "Fallback"
-                )
+                    current_time[0] += GOG_API_RETRY_COOLDOWN_SECONDS
+                    recovered = service.get_achievement_metadata(
+                        "456", "EXAMPLE_3", "Fallback"
+                    )
 
         self.assertEqual(fallback["name"], "Fallback")
+        self.assertEqual(cooldown_fallback["name"], "Fallback")
         self.assertEqual(recovered["name"], "Recovered")
         self.assertEqual(fetch.call_count, 2)
 
