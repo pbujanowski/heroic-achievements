@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Ask a usage question
-    url: https://github.com/pbujanowski/heroic-gog-achievements/discussions/categories/q-a
+    url: https://github.com/pbujanowski/heroic-achievements/discussions/categories/q-a
     about: Use Discussions for setup and troubleshooting questions.
   - name: Installation and troubleshooting
-    url: https://github.com/pbujanowski/heroic-gog-achievements#troubleshooting
+    url: https://github.com/pbujanowski/heroic-achievements#troubleshooting
     about: Check the README for setup steps and common troubleshooting guidance.

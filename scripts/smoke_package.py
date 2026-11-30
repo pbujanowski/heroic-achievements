@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_NAME = "heroic-gog-achievements"
+PLUGIN_NAME = "heroic-achievements"
 ARCHIVE = ROOT / "out" / f"{PLUGIN_NAME}.zip"
 REQUIRED_ENTRIES = {
     f"{PLUGIN_NAME}/main.py",

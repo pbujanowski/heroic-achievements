@@ -65,7 +65,7 @@
         {
             "label": "build",
             "group": "build",
-            "detail": "Build Heroic GOG Achievements",
+            "detail": "Build Heroic Achievements",
             "dependsOrder": "sequence",
             "dependsOn": [
                 "setup",

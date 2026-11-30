@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/icon.png" alt="Heroic GOG Achievements logo" width="144">
+  <img src="assets/icon.png" alt="Heroic Achievements logo" width="144">
 </p>
 
-<h1 align="center">Heroic GOG Achievements</h1>
+<h1 align="center">Heroic Achievements</h1>
 
 <p align="center">
-  <a href="https://github.com/pbujanowski/heroic-gog-achievements/actions/workflows/ci.yml"><img src="https://github.com/pbujanowski/heroic-gog-achievements/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/pbujanowski/heroic-gog-achievements/releases/latest"><img src="https://img.shields.io/github/v/release/pbujanowski/heroic-gog-achievements" alt="Latest release"></a>
+  <a href="https://github.com/pbujanowski/heroic-achievements/actions/workflows/ci.yml"><img src="https://github.com/pbujanowski/heroic-achievements/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/pbujanowski/heroic-achievements/releases/latest"><img src="https://img.shields.io/github/v/release/pbujanowski/heroic-achievements" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-blue.svg" alt="BSD 3-Clause License"></a>
 </p>
 
@@ -30,11 +30,11 @@ A lightweight [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) 
 
 ### Option A: Install from Release ZIP (Recommended)
 
-1. Download the latest `heroic-gog-achievements.zip` from the [Releases](../../releases) page.
+1. Download the latest `heroic-achievements.zip` from the [Releases](../../releases) page.
 2. Switch to **Gaming Mode** on your Steam Deck.
 3. Open the Quick Access Menu (`...`) -> **Decky** -> **Settings** (gear icon) -> enable **Developer Mode**.
 4. Go to the **Developer** tab and select **Install Plugin from ZIP**.
-5. Choose the downloaded `heroic-gog-achievements.zip` file.
+5. Choose the downloaded `heroic-achievements.zip` file.
 
 ### Option B: Build from Source
 
@@ -42,13 +42,13 @@ Requires **Node.js 22**, **pnpm 12**, and **Python 3.11**.
 
 ```bash
 # Clone the repository
-git clone https://github.com/pbujanowski/heroic-gog-achievements.git
-cd heroic-gog-achievements
+git clone https://github.com/pbujanowski/heroic-achievements.git
+cd heroic-achievements
 
 # Install dependencies
 pnpm install
 
-# Build and package into out/heroic-gog-achievements.zip
+# Build and package into out/heroic-achievements.zip
 pnpm run package
 ```
 
@@ -77,7 +77,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request and release guidance.
 To publish a release, bump `package.json` to a new version in a pull request and
 merge it into `main`. The release workflow builds and verifies the plugin ZIP,
 then creates a GitHub release tagged `v<version>` with
-`heroic-gog-achievements.zip` attached. Existing releases for the same version
+`heroic-achievements.zip` attached. Existing releases for the same version
 are left unchanged.
 
 ## Compatibility
@@ -88,7 +88,7 @@ include your game store and setup details when reporting a result.
 ## Usage & Testing
 
 1. Launch any GOG game through Heroic Games Launcher at least once so that Heroic initializes `comet.log`.
-2. Open **Heroic GOG Achievements** in the Decky Quick Access Menu (`...`).
+2. Open **Heroic Achievements** in the Decky Quick Access Menu (`...`).
 3. Check **Comet Log Watcher Status** for the current watcher state and active log path. Use **Refresh status** after launching a GOG game if the panel was already open.
 4. Select your preferred interface **Language** (`English` or `Polski`).
 5. Click **Test Achievement Notification** to preview the Steam toast notification.
@@ -116,9 +116,9 @@ echo '[2026-11-27T14:00:00Z INFO  comet::api::handlers::communication_service] U
 
 ## Support and community
 
-Use [Discussions Q&A](https://github.com/pbujanowski/heroic-gog-achievements/discussions/categories/q-a)
+Use [Discussions Q&A](https://github.com/pbujanowski/heroic-achievements/discussions/categories/q-a)
 for setup and troubleshooting questions. Report reproducible bugs and submit
-feature requests through the [issue forms](https://github.com/pbujanowski/heroic-gog-achievements/issues/new/choose);
+feature requests through the [issue forms](https://github.com/pbujanowski/heroic-achievements/issues/new/choose);
 use the Ideas discussion category for early feedback. For security concerns, see
 [SECURITY.md](SECURITY.md). Never post GOG tokens or Heroic `auth.json` contents.
 
