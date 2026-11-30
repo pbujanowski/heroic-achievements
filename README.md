@@ -1,10 +1,20 @@
-# Heroic GOG Achievements (Decky Loader Plugin)
+<p align="center">
+  <img src="assets/icon.png" alt="Heroic GOG Achievements logo" width="144">
+</p>
+
+<h1 align="center">Heroic GOG Achievements</h1>
+
+<p align="center">
+  <a href="https://github.com/pbujanowski/heroic-gog-achievements/actions/workflows/ci.yml"><img src="https://github.com/pbujanowski/heroic-gog-achievements/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/pbujanowski/heroic-gog-achievements/releases/latest"><img src="https://img.shields.io/github/v/release/pbujanowski/heroic-gog-achievements" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-blue.svg" alt="BSD 3-Clause License"></a>
+</p>
 
 A lightweight [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin for Steam Deck that displays native Steam-style toast notifications whenever you unlock an achievement in a **GOG** game launched via [Heroic Games Launcher](https://heroicgameslauncher.com/).
 
 ## Features
 
-- **Real-time Comet Log Monitoring:** Watches Heroic's integrated Comet runner log (`comet.log`) in real time with zero performance overhead.
+- **Real-time Comet Log Monitoring:** Watches Heroic's integrated Comet runner log (`comet.log`) with minimal background overhead.
 - **Localized Achievement Metadata:** Fetches achievement names, descriptions, and icons from the GOG Gameplay API using the selected plugin language (English or Polish).
 - **Multi-language Support:** The plugin UI and notification text support **English** (default) and **Polish**, switchable directly from the Quick Access Menu (`...`).
 - **Flatpak & Native Support:** Automatically detects Heroic Games Launcher installed via Flatpak (Discover Store) or native/AppImage paths.
@@ -72,17 +82,30 @@ Existing releases for the same version are left unchanged.
 
 1. Launch any GOG game through Heroic Games Launcher at least once so that Heroic initializes `comet.log`.
 2. Open **Heroic GOG Achievements** in the Decky Quick Access Menu (`...`).
-3. Verify under **Comet Log Watcher Status** that your `comet.log` path is detected in green.
+3. Check **Comet Log Watcher Status** for the current watcher state and active log path. Use **Refresh status** after launching a GOG game if the panel was already open.
 4. Select your preferred interface **Language** (`English` or `Polski`).
 5. Click **Test Achievement Notification** to preview the Steam toast notification.
 
 ### Simulating an Achievement Unlock via Terminal
 
-You can test the full pipeline (log parsing -> GOG metadata and icon fetch -> Steam toast) by appending a sample unlock line to `comet.log` in Desktop Mode or via SSH:
+You can test the full pipeline (log parsing -> GOG metadata and icon fetch -> Steam toast) by appending a sample unlock line to `comet.log` in Desktop Mode or via SSH. Append it after the plugin is running; the watcher only processes new log entries.
 
+For **Flatpak Heroic**, append to:
 ```bash
 echo '[2026-11-27T14:00:00Z INFO  comet::api::handlers::communication_service] Unlocking achievement EXAMPLE_1, Example achievement' >> ~/.var/app/com.heroicgameslauncher.hgl/.local/state/Heroic/logs/runners/comet.log
 ```
+
+For **native Heroic**, use:
+```bash
+echo '[2026-11-27T14:00:00Z INFO  comet::api::handlers::communication_service] Unlocking achievement EXAMPLE_1, Example achievement' >> ~/.local/state/Heroic/logs/runners/comet.log
+```
+
+## Troubleshooting
+
+- **Comet log not found:** Launch a GOG game through Heroic once and make sure Comet is enabled. The plugin checks the Flatpak and native log paths shown above; the detected path appears in the plugin's status section.
+- **The test notification works, but achievements do not appear:** Unlock a new achievement while the plugin is running. The watcher starts at the end of the log and does not replay earlier entries. Check that Comet writes an `Unlocking achievement` line to its log.
+- **A notification appears with only the fallback name or without metadata:** The plugin uses the name from Comet when GOG metadata is unavailable. Check that you are logged into GOG in Heroic and that the Deck is online.
+- **The test notification does not appear:** The test button checks Decky's toast notifications independently of Comet. If it fails too, check that the plugin is running and that Decky notifications are working.
 
 ## How It Works
 

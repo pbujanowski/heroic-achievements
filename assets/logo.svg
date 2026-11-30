@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#172451"/>
+      <stop offset="1" stop-color="#111426"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="50%" cy="48%" r="58%">
+      <stop offset="0" stop-color="#7a56ed" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#18214b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff0a8"/>
+      <stop offset=".48" stop-color="#ffc84a"/>
+      <stop offset="1" stop-color="#f28b34"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#55e8df"/>
+      <stop offset="1" stop-color="#6da4ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#background)"/>
+  <circle cx="256" cy="248" r="205" fill="url(#aura)"/>
+
+  <path d="M91 343c13-89 95-171 184-175 75-4 137 42 152 114"
+        fill="none" stroke="url(#orbit)" stroke-width="9" stroke-linecap="round" opacity=".8"/>
+  <path d="M370 348c-38 53-101 82-166 72" fill="none" stroke="#7186ff"
+        stroke-width="5" stroke-linecap="round" opacity=".45"/>
+
+  <path d="M127 139c30 7 47 20 61 43" fill="none" stroke="#67e9df"
+        stroke-width="8" stroke-linecap="round" opacity=".8"/>
+  <circle cx="119" cy="132" r="12" fill="#eaffff"/>
+  <path d="m385 112 8 19 19 8-19 8-8 19-8-19-19-8 19-8z" fill="#fff1b1"/>
+  <path d="m116 252 5 12 12 5-12 5-5 12-5-12-12-5 12-5z" fill="#82e9e3" opacity=".9"/>
+  <circle cx="403" cy="244" r="5" fill="#fff1b1"/>
+  <circle cx="354" cy="390" r="4" fill="#8debe3"/>
+
+  <path d="M184 185h-24c-25 0-30 20-26 45 5 31 25 51 58 54"
+        fill="none" stroke="url(#gold)" stroke-width="18" stroke-linecap="round"/>
+  <path d="M328 185h24c25 0 30 20 26 45-5 31-25 51-58 54"
+        fill="none" stroke="url(#gold)" stroke-width="18" stroke-linecap="round"/>
+  <path d="M174 159h164l-12 91c-6 44-39 76-70 78-31-2-64-34-70-78z"
+        fill="url(#gold)"/>
+  <path d="M200 178h112l-8 64c-4 31-24 52-48 54-24-2-44-23-48-54z"
+        fill="#f3a83c" opacity=".42"/>
+  <path d="m256 192 11 22 24 3-18 17 4 24-21-12-21 12 4-24-18-17 24-3z"
+        fill="#fff7d6"/>
+  <path d="M240 327h32v48h-32z" fill="url(#gold)"/>
+  <path d="M204 374h104l17 25H187z" fill="url(#gold)"/>
+  <rect x="190" y="407" width="132" height="19" rx="9" fill="#f4a43d"/>
+</svg>

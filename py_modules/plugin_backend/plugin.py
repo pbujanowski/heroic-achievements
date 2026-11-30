@@ -43,8 +43,11 @@ class Plugin:
 
     async def get_status(self) -> dict[str, object]:
         found_logs = [path for path in comet.COMET_LOG_PATHS if os.path.exists(path)]
+        task = self.monitoring_task
+        watcher_running = bool(self.running and task and not task.done())
         return {
-            "active_log": self.active_log_path,
+            "running": watcher_running,
+            "active_log": self.active_log_path if watcher_running else None,
             "configured_files": found_logs,
         }
 
@@ -75,6 +78,12 @@ class Plugin:
                 latest_path = self._find_latest_comet_log()
 
                 if not latest_path:
+                    if file_handle:
+                        file_handle.close()
+                        file_handle = None
+                    current_path = None
+                    current_inode = None
+                    self.active_log_path = None
                     await asyncio.sleep(2.0)
                     continue
 

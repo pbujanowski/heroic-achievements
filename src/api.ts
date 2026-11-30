@@ -2,6 +2,7 @@ import { call } from "@decky/api";
 import type { Language } from "./translations";
 
 export interface PluginStatus {
+  running: boolean;
   active_log: string | null;
   configured_files: string[];
 }

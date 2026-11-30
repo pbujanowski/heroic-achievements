@@ -1,3 +1,4 @@
+import asyncio
 import importlib
 import json
 import logging
@@ -101,6 +102,43 @@ class CometLogTests(unittest.TestCase):
 
 
 class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_get_status_clears_active_log_when_no_log_is_available(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.active_log_path = "comet.log"
+
+        async def stop_after_wait(_delay: float) -> None:
+            plugin.running = False
+
+        with patch.object(plugin, "_find_latest_comet_log", return_value=None):
+            with patch("plugin_backend.plugin.asyncio.sleep", new=stop_after_wait):
+                await plugin.watch_comet_log()
+
+        self.assertIsNone(plugin.active_log_path)
+
+    async def test_get_status_reports_watcher_and_active_log(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.active_log_path = "comet.log"
+        task = asyncio.create_task(asyncio.sleep(60))
+        plugin.monitoring_task = task
+
+        try:
+            with patch("plugin_backend.plugin.os.path.exists", return_value=True):
+                status = await plugin.get_status()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        self.assertEqual(
+            status,
+            {
+                "running": True,
+                "active_log": "comet.log",
+                "configured_files": comet.COMET_LOG_PATHS,
+            },
+        )
+
     async def test_retries_open_after_transient_log_error(self) -> None:
         plugin = main.Plugin()
         plugin.running = True
