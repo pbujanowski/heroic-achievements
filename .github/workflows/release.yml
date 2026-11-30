@@ -66,6 +66,6 @@ jobs:
             exit 0
           fi
 
-          gh release create "$tag" out/heroic-gog-achievements.zip \
+          gh release create "$tag" out/heroic-achievements.zip \
             --title "$tag" \
             --generate-notes

@@ -10,11 +10,24 @@ import { PluginContent } from "./components/PluginContent";
 import { showAchievementToast } from "./notifications";
 import { isLanguage, type Language, translations } from "./translations";
 
-const STORAGE_KEY = "heroic_gog_ach_lang";
+const STORAGE_KEY = "heroic_achievements_lang";
+const LEGACY_STORAGE_KEY = "heroic_gog_ach_lang";
 
 export default definePlugin(() => {
   const savedLang = localStorage.getItem(STORAGE_KEY);
-  let currentLang: Language = isLanguage(savedLang) ? savedLang : "en";
+  const legacyLang = localStorage.getItem(LEGACY_STORAGE_KEY);
+  let currentLang: Language;
+
+  if (isLanguage(savedLang)) {
+    currentLang = savedLang;
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } else if (isLanguage(legacyLang)) {
+    currentLang = legacyLang;
+    localStorage.setItem(STORAGE_KEY, currentLang);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } else {
+    currentLang = "en";
+  }
 
   const syncLanguage = (language: Language) => {
     void setPluginLanguage(language).catch((error: unknown) => {

@@ -1,11 +1,11 @@
 {
-  "name": "Heroic GOG Achievements",
+  "name": "Heroic Achievements",
   "author": "Patryk Bujanowski",
   "flags": [],
   "api_version": 1,
   "publish": {
     "tags": ["gog", "heroic", "comet", "achievements"],
     "description": "Displays native Steam notifications with achievement details and icons for GOG games launched via Heroic Games Launcher.",
-    "image": "https://raw.githubusercontent.com/pbujanowski/heroic-gog-achievements/main/assets/icon.png"
+    "image": "https://raw.githubusercontent.com/pbujanowski/heroic-achievements/main/assets/icon.png"
   }
 }

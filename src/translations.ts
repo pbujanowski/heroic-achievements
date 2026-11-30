@@ -7,7 +7,7 @@ export const isLanguage = (value: string | null): value is Language =>
 
 export const translations = {
   en: {
-    pluginName: "Heroic GOG Achievements",
+    pluginName: "Heroic Achievements",
     settingsTitle: "Settings",
     languageLabel: "Language",
     statusTitle: "Comet Log Watcher Status",
@@ -29,7 +29,7 @@ export const translations = {
     testAchievementDesc: "This is a test notification.",
   },
   pl: {
-    pluginName: "Osiągnięcia GOG (Heroic)",
+    pluginName: "Osiągnięcia Heroic",
     settingsTitle: "Ustawienia",
     languageLabel: "Język",
     statusTitle: "Status monitorowania Comet",

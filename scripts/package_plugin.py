@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_NAME = "heroic-gog-achievements"
+PLUGIN_NAME = "heroic-achievements"
 OUTPUT_DIR = ROOT / "out"
 ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip"
 STAGING_ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip.tmp"

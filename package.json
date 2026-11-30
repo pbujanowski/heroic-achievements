@@ -1,7 +1,7 @@
 {
-  "name": "heroic-gog-achievements",
-  "version": "0.2.0",
-  "description": "Plugin for displaying GOG achievements in Decky.",
+  "name": "heroic-achievements",
+  "version": "0.3.0",
+  "description": "Plugin for displaying GOG achievements in Decky through Heroic Games Launcher.",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -19,7 +19,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pbujanowski/heroic-gog-achievements.git"
+    "url": "git+https://github.com/pbujanowski/heroic-achievements.git"
   },
   "keywords": [
     "decky",
@@ -33,9 +33,9 @@
   "author": "Patryk Bujanowski",
   "license": "BSD-3-Clause",
   "bugs": {
-    "url": "https://github.com/pbujanowski/heroic-gog-achievements/issues"
+    "url": "https://github.com/pbujanowski/heroic-achievements/issues"
   },
-  "homepage": "https://github.com/pbujanowski/heroic-gog-achievements#readme",
+  "homepage": "https://github.com/pbujanowski/heroic-achievements#readme",
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@decky/rollup": "^1.0.2",

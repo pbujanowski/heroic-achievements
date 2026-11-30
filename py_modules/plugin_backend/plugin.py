@@ -14,7 +14,7 @@ from plugin_backend.models import (
 ACHIEVEMENT_EVENT_NAME = "gog_achievement"
 COMET_LOG_POLL_INTERVAL_SECONDS = 0.4
 COMET_LOG_RETRY_INTERVAL_SECONDS = 2.0
-PLUGIN_LOG_NAME = "Heroic GOG Achievements"
+PLUGIN_LOG_NAME = "Heroic Achievements"
 
 
 class Plugin:
