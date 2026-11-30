@@ -7,20 +7,21 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "out" / "heroic-gog-achievements.zip"
+PLUGIN_NAME = "heroic-gog-achievements"
+ARCHIVE = ROOT / "out" / f"{PLUGIN_NAME}.zip"
 REQUIRED_ENTRIES = {
-    "heroic-gog-achievements/main.py",
-    "heroic-gog-achievements/plugin.json",
-    "heroic-gog-achievements/package.json",
-    "heroic-gog-achievements/README.md",
-    "heroic-gog-achievements/LICENSE",
-    "heroic-gog-achievements/assets/icon.png",
-    "heroic-gog-achievements/dist/index.js",
-    "heroic-gog-achievements/py_modules/plugin_backend/__init__.py",
-    "heroic-gog-achievements/py_modules/plugin_backend/comet.py",
-    "heroic-gog-achievements/py_modules/plugin_backend/gog_api.py",
-    "heroic-gog-achievements/py_modules/plugin_backend/models.py",
-    "heroic-gog-achievements/py_modules/plugin_backend/plugin.py",
+    f"{PLUGIN_NAME}/main.py",
+    f"{PLUGIN_NAME}/plugin.json",
+    f"{PLUGIN_NAME}/package.json",
+    f"{PLUGIN_NAME}/README.md",
+    f"{PLUGIN_NAME}/LICENSE",
+    f"{PLUGIN_NAME}/assets/icon.png",
+    f"{PLUGIN_NAME}/dist/index.js",
+    f"{PLUGIN_NAME}/py_modules/plugin_backend/__init__.py",
+    f"{PLUGIN_NAME}/py_modules/plugin_backend/comet.py",
+    f"{PLUGIN_NAME}/py_modules/plugin_backend/gog_api.py",
+    f"{PLUGIN_NAME}/py_modules/plugin_backend/models.py",
+    f"{PLUGIN_NAME}/py_modules/plugin_backend/plugin.py",
 }
 
 
@@ -44,7 +45,7 @@ def main() -> None:
 
         with tempfile.TemporaryDirectory() as temp_dir:
             plugin_zip.extractall(temp_dir)
-            plugin_path = Path(temp_dir) / "heroic-gog-achievements"
+            plugin_path = Path(temp_dir) / PLUGIN_NAME
             sys.path[:0] = [str(plugin_path), str(plugin_path / "py_modules")]
             decky_stub = types.ModuleType("decky")
             setattr(decky_stub, "logger", logging.getLogger("package-smoke"))

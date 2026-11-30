@@ -1,13 +1,19 @@
+import asyncio
 import importlib
 import json
 import logging
 import sys
 import unittest
+from io import BytesIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, mock_open, patch
 
 from plugin_backend import comet
-from plugin_backend.gog_api import GOGAchievementService, iter_auth_entries
+from plugin_backend.gog_api import (
+    GOG_API_RETRY_COOLDOWN_SECONDS,
+    GOGAchievementService,
+    iter_auth_entries,
+)
 
 decky_stub = ModuleType("decky")
 setattr(decky_stub, "logger", logging.getLogger("test.decky"))
@@ -56,16 +62,36 @@ class AuthEntryTests(unittest.TestCase):
 
 
 class CometLogTests(unittest.TestCase):
+    def test_extract_last_client_id_scans_bounded_chunks_from_the_end(self) -> None:
+        class BoundedBytesIO(BytesIO):
+            def read(self, size: int = -1) -> bytes:
+                if size < 0:
+                    raise AssertionError("Expected a bounded chunk read")
+                return super().read(size)
+
+            def readlines(self, hint: int = -1) -> list[bytes]:
+                raise AssertionError("Expected reverse chunk scanning")
+
+        log_file = BoundedBytesIO(
+            b"Client identified as 111\nClient identified as 222\n"
+        )
+
+        with patch("builtins.open", return_value=log_file):
+            with patch(
+                "plugin_backend.comet.CLIENT_ID_SCAN_CHUNK_SIZE", 7, create=True
+            ):
+                client_id = comet.extract_last_client_id("comet.log")
+
+        self.assertEqual(client_id, "222")
+
     def test_extract_last_client_id_returns_most_recent_match(self) -> None:
         log_path = "comet.log"
         with patch(
             "builtins.open",
-            mock_open(
-                read_data=(
-                    "Client identified as 111\n"
-                    "Unrelated log line\n"
-                    "Client identified as 222\n"
-                )
+            return_value=BytesIO(
+                b"Client identified as 111\n"
+                b"Unrelated log line\n"
+                b"Client identified as 222\n"
             ),
         ):
             client_id = comet.extract_last_client_id(log_path)
@@ -73,7 +99,10 @@ class CometLogTests(unittest.TestCase):
         self.assertEqual(client_id, "222")
 
     def test_extract_last_client_id_returns_none_without_match(self) -> None:
-        with patch("builtins.open", mock_open(read_data="No game started\n")):
+        with patch(
+            "builtins.open",
+            return_value=BytesIO(b"No game started\n"),
+        ):
             client_id = comet.extract_last_client_id("comet.log")
 
         self.assertIsNone(client_id)
@@ -101,6 +130,89 @@ class CometLogTests(unittest.TestCase):
 
 
 class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_switching_logs_clears_a_missing_client_id(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.current_client_id = "111"
+        first_handle = MagicMock()
+        first_handle.tell.return_value = 0
+        first_handle.readline.return_value = ""
+        second_handle = MagicMock()
+        second_handle.tell.return_value = 0
+        second_handle.readline.return_value = ""
+        sleep_calls = 0
+
+        async def stop_after_second_poll(_delay: float) -> None:
+            nonlocal sleep_calls
+            sleep_calls += 1
+            if sleep_calls == 2:
+                plugin.running = False
+
+        with patch.object(
+            plugin, "_find_latest_comet_log", side_effect=["old.log", "new.log"]
+        ):
+            with patch.object(
+                plugin, "_extract_last_client_id", side_effect=["111", None]
+            ):
+                with patch(
+                    "plugin_backend.plugin.os.stat",
+                    side_effect=[
+                        SimpleNamespace(st_ino=1, st_size=0),
+                        SimpleNamespace(st_ino=2, st_size=0),
+                    ],
+                ):
+                    with patch(
+                        "plugin_backend.plugin.open",
+                        side_effect=[first_handle, second_handle],
+                        create=True,
+                    ):
+                        with patch(
+                            "plugin_backend.plugin.asyncio.sleep",
+                            new=stop_after_second_poll,
+                        ):
+                            await plugin.watch_comet_log()
+
+        self.assertIsNone(plugin.current_client_id)
+
+    async def test_get_status_clears_active_log_when_no_log_is_available(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.active_log_path = "comet.log"
+        plugin.current_client_id = "123"
+
+        async def stop_after_wait(_delay: float) -> None:
+            plugin.running = False
+
+        with patch.object(plugin, "_find_latest_comet_log", return_value=None):
+            with patch("plugin_backend.plugin.asyncio.sleep", new=stop_after_wait):
+                await plugin.watch_comet_log()
+
+        self.assertIsNone(plugin.active_log_path)
+        self.assertIsNone(plugin.current_client_id)
+
+    async def test_get_status_reports_watcher_and_active_log(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.active_log_path = "comet.log"
+        task = asyncio.create_task(asyncio.sleep(60))
+        plugin.monitoring_task = task
+
+        try:
+            with patch("plugin_backend.plugin.os.path.exists", return_value=True):
+                status = await plugin.get_status()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        self.assertEqual(
+            status,
+            {
+                "running": True,
+                "active_log": "comet.log",
+                "configured_files": list(comet.COMET_LOG_PATHS),
+            },
+        )
+
     async def test_retries_open_after_transient_log_error(self) -> None:
         plugin = main.Plugin()
         plugin.running = True
@@ -206,6 +318,22 @@ class GOGAchievementTests(unittest.TestCase):
         self.assertEqual(request.get_header("User-agent"), "GalaxyClient/2.0.45")
         self.assertEqual(request.get_header("Authorization"), "Bearer token")
 
+    def test_ssl_context_is_reused_between_api_requests(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        context = MagicMock()
+
+        with patch("plugin_backend.gog_api.os.path.exists", return_value=True):
+            with patch(
+                "plugin_backend.gog_api.ssl.create_default_context",
+                return_value=context,
+            ) as create_context:
+                first_context = service._get_ssl_context()
+                second_context = service._get_ssl_context()
+
+        self.assertIs(first_context, context)
+        self.assertIs(second_context, context)
+        create_context.assert_called_once()
+
     def test_achievement_cache_is_separate_for_each_language(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
         english_response = {
@@ -284,8 +412,9 @@ class GOGAchievementTests(unittest.TestCase):
             },
         )
 
-    def test_api_failure_is_retried_on_the_next_lookup(self) -> None:
+    def test_api_failure_is_retried_after_cooldown(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
+        current_time = [100.0]
         response = {
             "items": [
                 {
@@ -302,15 +431,24 @@ class GOGAchievementTests(unittest.TestCase):
                 "_fetch_json",
                 side_effect=[TimeoutError("temporary failure"), response],
             ) as fetch:
-                with self.assertLogs("test.gog", level="ERROR"):
-                    fallback = service.get_achievement_metadata(
+                with patch(
+                    "plugin_backend.gog_api.time.monotonic",
+                    side_effect=lambda: current_time[0],
+                ):
+                    with self.assertLogs("test.gog", level="ERROR"):
+                        fallback = service.get_achievement_metadata(
+                            "456", "EXAMPLE_3", "Fallback"
+                        )
+                    cooldown_fallback = service.get_achievement_metadata(
                         "456", "EXAMPLE_3", "Fallback"
                     )
-                recovered = service.get_achievement_metadata(
-                    "456", "EXAMPLE_3", "Fallback"
-                )
+                    current_time[0] += GOG_API_RETRY_COOLDOWN_SECONDS
+                    recovered = service.get_achievement_metadata(
+                        "456", "EXAMPLE_3", "Fallback"
+                    )
 
         self.assertEqual(fallback["name"], "Fallback")
+        self.assertEqual(cooldown_fallback["name"], "Fallback")
         self.assertEqual(recovered["name"], "Recovered")
         self.assertEqual(fetch.call_count, 2)
 

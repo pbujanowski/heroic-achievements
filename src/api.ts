@@ -1,7 +1,10 @@
 import { call } from "@decky/api";
 import type { Language } from "./translations";
 
+export const ACHIEVEMENT_EVENT_NAME = "gog_achievement";
+
 export interface PluginStatus {
+  running: boolean;
   active_log: string | null;
   configured_files: string[];
 }

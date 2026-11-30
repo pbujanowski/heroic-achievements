@@ -7,15 +7,16 @@ PLUGIN_NAME = "heroic-gog-achievements"
 OUTPUT_DIR = ROOT / "out"
 ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip"
 STAGING_ARCHIVE_PATH = OUTPUT_DIR / f"{PLUGIN_NAME}.zip.tmp"
+ROOT_FILES = ("main.py", "plugin.json", "package.json", "README.md", "LICENSE")
+ZIP_COMPRESSION_LEVEL = 9
 
 
 def main() -> None:
-    root_files = ["main.py", "plugin.json", "package.json", "README.md", "LICENSE"]
     dist_dir = ROOT / "dist"
     backend_dir = ROOT / "py_modules" / "plugin_backend"
     icon_path = ROOT / "assets" / "icon.png"
 
-    for relative_path in root_files:
+    for relative_path in ROOT_FILES:
         if not (ROOT / relative_path).is_file():
             raise FileNotFoundError(f"Required package file not found: {relative_path}")
     if not dist_dir.is_dir():
@@ -35,9 +36,9 @@ def main() -> None:
             STAGING_ARCHIVE_PATH,
             "w",
             compression=ZIP_DEFLATED,
-            compresslevel=9,
+            compresslevel=ZIP_COMPRESSION_LEVEL,
         ) as plugin_zip:
-            for relative_path in root_files:
+            for relative_path in ROOT_FILES:
                 plugin_zip.write(
                     ROOT / relative_path,
                     arcname=f"{PLUGIN_NAME}/{relative_path}",
