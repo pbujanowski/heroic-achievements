@@ -8,16 +8,24 @@ from typing import Any, Dict, Iterator, Optional, Sequence, Tuple
 
 from plugin_backend.models import AchievementCache, AchievementMetadata, Language
 
-HEROIC_GOG_AUTH_PATHS = [
+HEROIC_GOG_AUTH_PATHS = (
     os.path.expanduser(
         "~/.var/app/com.heroicgameslauncher.hgl/config/heroic/gog_store/auth.json"
     ),
     os.path.expanduser("~/.config/heroic/gog_store/auth.json"),
-]
+)
 LANGUAGE_LOCALES: Dict[str, Tuple[Language, str]] = {
     "en": ("en", "en-US"),
     "pl": ("pl", "pl-PL"),
 }
+GOG_API_BASE_URL = "https://gameplay.gog.com"
+GOG_API_TIMEOUT_SECONDS = 8
+GOG_API_USER_AGENT = "GalaxyClient/2.0.45"
+DEFAULT_GOG_USER_ID = "0"
+CA_BUNDLE_PATHS = (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+)
 
 
 def iter_auth_entries(value: Any) -> Iterator[Dict[str, Any]]:
@@ -86,11 +94,7 @@ class GOGAchievementService:
         return read_heroic_gog_auth(self.auth_paths, self.logger)
 
     def _get_ssl_context(self) -> ssl.SSLContext:
-        ca_paths = [
-            "/etc/ssl/certs/ca-certificates.crt",
-            "/etc/pki/tls/certs/ca-bundle.crt",
-        ]
-        for ca_path in ca_paths:
+        for ca_path in CA_BUNDLE_PATHS:
             if os.path.exists(ca_path):
                 try:
                     return ssl.create_default_context(cafile=ca_path)
@@ -107,7 +111,7 @@ class GOGAchievementService:
         language: Language = "en",
     ) -> Any:
         headers = {
-            "User-Agent": "GalaxyClient/2.0.45",
+            "User-Agent": GOG_API_USER_AGENT,
             "Accept": "application/json",
             "X-Gog-Lc": LANGUAGE_LOCALES[language][1],
         }
@@ -116,7 +120,9 @@ class GOGAchievementService:
 
         request = urllib.request.Request(url, headers=headers)
         context = self._get_ssl_context()
-        with urllib.request.urlopen(request, timeout=8, context=context) as response:
+        with urllib.request.urlopen(
+            request, timeout=GOG_API_TIMEOUT_SECONDS, context=context
+        ) as response:
             return json.loads(response.read().decode("utf-8"))
 
     def get_achievement_metadata(
@@ -134,10 +140,10 @@ class GOGAchievementService:
                     self.logger.warning(
                         "Heroic GOG auth token or userId not found in auth.json."
                     )
-                    user_id = "0"
+                    user_id = DEFAULT_GOG_USER_ID
 
                 achievements_url = (
-                    f"https://gameplay.gog.com/clients/{client_id}/users/{user_id}"
+                    f"{GOG_API_BASE_URL}/clients/{client_id}/users/{user_id}"
                     "/achievements"
                 )
                 self.logger.info(

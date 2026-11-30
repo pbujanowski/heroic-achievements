@@ -11,6 +11,11 @@ from plugin_backend.models import (
     AchievementMetadata,
 )
 
+ACHIEVEMENT_EVENT_NAME = "gog_achievement"
+COMET_LOG_POLL_INTERVAL_SECONDS = 0.4
+COMET_LOG_RETRY_INTERVAL_SECONDS = 2.0
+PLUGIN_LOG_NAME = "Heroic GOG Achievements"
+
 
 class Plugin:
     def __init__(self) -> None:
@@ -29,8 +34,9 @@ class Plugin:
             self.monitoring_task.cancel()
             await asyncio.gather(self.monitoring_task, return_exceptions=True)
         self.running = True
+        self.current_client_id = None
         self.monitoring_task = asyncio.create_task(self.watch_comet_log())
-        decky.logger.info("Heroic GOG Achievements watcher started.")
+        decky.logger.info("%s watcher started.", PLUGIN_LOG_NAME)
 
     async def _unload(self) -> None:
         self.running = False
@@ -39,7 +45,8 @@ class Plugin:
             await asyncio.gather(self.monitoring_task, return_exceptions=True)
         self.monitoring_task = None
         self.active_log_path = None
-        decky.logger.info("Heroic GOG Achievements watcher stopped.")
+        self.current_client_id = None
+        decky.logger.info("%s watcher stopped.", PLUGIN_LOG_NAME)
 
     async def get_status(self) -> dict[str, object]:
         found_logs = [path for path in comet.COMET_LOG_PATHS if os.path.exists(path)]
@@ -84,7 +91,8 @@ class Plugin:
                     current_path = None
                     current_inode = None
                     self.active_log_path = None
-                    await asyncio.sleep(2.0)
+                    self.current_client_id = None
+                    await asyncio.sleep(COMET_LOG_RETRY_INTERVAL_SECONDS)
                     continue
 
                 try:
@@ -97,9 +105,9 @@ class Plugin:
                         current_inode = stat.st_ino
                         self.active_log_path = current_path
 
-                        detected_cid = self._extract_last_client_id(current_path)
-                        if detected_cid:
-                            self.current_client_id = detected_cid
+                        self.current_client_id = self._extract_last_client_id(
+                            current_path
+                        )
 
                         file_handle = open(
                             current_path,
@@ -114,7 +122,7 @@ class Plugin:
                         )
 
                     if file_handle is None:
-                        await asyncio.sleep(0.4)
+                        await asyncio.sleep(COMET_LOG_POLL_INTERVAL_SECONDS)
                         continue
 
                     if file_handle.tell() > stat.st_size:
@@ -151,9 +159,9 @@ class Plugin:
                                 "description": metadata["description"],
                                 "icon_url": metadata["icon_url"],
                             }
-                            await decky.emit("gog_achievement", payload)
+                            await decky.emit(ACHIEVEMENT_EVENT_NAME, payload)
                     else:
-                        await asyncio.sleep(0.4)
+                        await asyncio.sleep(COMET_LOG_POLL_INTERVAL_SECONDS)
 
                 except OSError as error:
                     decky.logger.error(f"Error reading Comet log: {error}")
@@ -163,7 +171,8 @@ class Plugin:
                     current_path = None
                     current_inode = None
                     self.active_log_path = None
-                    await asyncio.sleep(2.0)
+                    self.current_client_id = None
+                    await asyncio.sleep(COMET_LOG_RETRY_INTERVAL_SECONDS)
         finally:
             if file_handle:
                 file_handle.close()

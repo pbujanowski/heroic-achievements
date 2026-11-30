@@ -1,7 +1,11 @@
 import { addEventListener, definePlugin, removeEventListener } from "@decky/api";
 import { useState } from "react";
 import { FaTrophy } from "react-icons/fa";
-import { type AchievementEvent, setPluginLanguage } from "./api";
+import {
+  ACHIEVEMENT_EVENT_NAME,
+  type AchievementEvent,
+  setPluginLanguage,
+} from "./api";
 import { PluginContent } from "./components/PluginContent";
 import { showAchievementToast } from "./notifications";
 import { isLanguage, type Language, translations } from "./translations";
@@ -27,7 +31,7 @@ export default definePlugin(() => {
   syncLanguage(currentLang);
 
   const listener = addEventListener<[data: AchievementEvent]>(
-    "gog_achievement",
+    ACHIEVEMENT_EVENT_NAME,
     (data) => {
       showAchievementToast(data, currentLang);
     },
@@ -49,7 +53,7 @@ export default definePlugin(() => {
     content: <PluginPanel />,
     icon: <FaTrophy />,
     onDismount() {
-      removeEventListener("gog_achievement", listener);
+      removeEventListener(ACHIEVEMENT_EVENT_NAME, listener);
     },
   };
 });

@@ -1,7 +1,9 @@
-export type Language = "en" | "pl";
+export const SUPPORTED_LANGUAGES = ["en", "pl"] as const;
+
+export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 
 export const isLanguage = (value: string | null): value is Language =>
-  value === "en" || value === "pl";
+  SUPPORTED_LANGUAGES.some((language) => language === value);
 
 export const translations = {
   en: {
@@ -17,8 +19,7 @@ export const translations = {
     statusError: "Unable to load plugin status.",
     activeLog: "Active Comet log:",
     detectedLogs: "Detected Comet log files:",
-    configMissing:
-      "Comet log not found yet (launch a GOG game once in Heroic).",
+    configMissing: "Comet log not found yet (launch a GOG game once in Heroic).",
     refreshStatus: "Refresh status",
     refreshingStatus: "Refreshing status...",
     testTitle: "Test",

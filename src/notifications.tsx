@@ -3,6 +3,9 @@ import { FaTrophy } from "react-icons/fa";
 import type { AchievementEvent } from "./api";
 import { type Language, translations } from "./translations";
 
+export const ACHIEVEMENT_TOAST_DURATION_MS = 6000;
+export const ACHIEVEMENT_TOAST_SOUND = 6;
+
 export function showAchievementToast(
   achievement: AchievementEvent,
   lang: Language,
@@ -32,7 +35,7 @@ export function showAchievementToast(
     title,
     body,
     icon,
-    duration: 6000,
-    sound: 6,
+    duration: ACHIEVEMENT_TOAST_DURATION_MS,
+    sound: ACHIEVEMENT_TOAST_SOUND,
   });
 }

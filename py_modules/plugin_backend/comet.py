@@ -1,14 +1,15 @@
 import logging
 import os
 import re
-from typing import NamedTuple, Optional, Sequence
+from typing import BinaryIO, Iterator, NamedTuple, Optional, Sequence
 
-COMET_LOG_PATHS = [
+CLIENT_ID_SCAN_CHUNK_SIZE = 8192
+COMET_LOG_PATHS = (
     os.path.expanduser(
         "~/.var/app/com.heroicgameslauncher.hgl/.local/state/Heroic/logs/runners/comet.log"
     ),
     os.path.expanduser("~/.local/state/Heroic/logs/runners/comet.log"),
-]
+)
 
 CLIENT_ID_REGEX = re.compile(r"Client identified as\s+(\d+)")
 UNLOCK_REGEX = re.compile(r"Unlocking achievement\s+([^,\r\n]+),\s*(.+)$")
@@ -17,6 +18,26 @@ UNLOCK_REGEX = re.compile(r"Unlocking achievement\s+([^,\r\n]+),\s*(.+)$")
 class AchievementUnlock(NamedTuple):
     key: str
     fallback_name: str
+
+
+def _iter_lines_from_end(log_file: BinaryIO) -> Iterator[str]:
+    remaining = log_file.seek(0, os.SEEK_END)
+    remainder = b""
+
+    while remaining > 0:
+        chunk_size = min(CLIENT_ID_SCAN_CHUNK_SIZE, remaining)
+        remaining -= chunk_size
+        log_file.seek(remaining)
+        lines = (log_file.read(chunk_size) + remainder).splitlines()
+        if not lines:
+            continue
+
+        remainder = lines[0]
+        for line in reversed(lines[1:]):
+            yield line.decode("utf-8", errors="ignore")
+
+    if remainder:
+        yield remainder.decode("utf-8", errors="ignore")
 
 
 def find_latest_comet_log(
@@ -48,8 +69,8 @@ def extract_last_client_id(
     logger: Optional[logging.Logger] = None,
 ) -> Optional[str]:
     try:
-        with open(log_path, "r", encoding="utf-8", errors="ignore") as log_file:
-            for line in reversed(log_file.readlines()):
+        with open(log_path, "rb") as log_file:
+            for line in _iter_lines_from_end(log_file):
                 match = CLIENT_ID_REGEX.search(line)
                 if match:
                     return match.group(1)

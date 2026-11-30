@@ -4,6 +4,7 @@ import json
 import logging
 import sys
 import unittest
+from io import BytesIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, mock_open, patch
 
@@ -57,16 +58,36 @@ class AuthEntryTests(unittest.TestCase):
 
 
 class CometLogTests(unittest.TestCase):
+    def test_extract_last_client_id_scans_bounded_chunks_from_the_end(self) -> None:
+        class BoundedBytesIO(BytesIO):
+            def read(self, size: int = -1) -> bytes:
+                if size < 0:
+                    raise AssertionError("Expected a bounded chunk read")
+                return super().read(size)
+
+            def readlines(self, hint: int = -1) -> list[bytes]:
+                raise AssertionError("Expected reverse chunk scanning")
+
+        log_file = BoundedBytesIO(
+            b"Client identified as 111\nClient identified as 222\n"
+        )
+
+        with patch("builtins.open", return_value=log_file):
+            with patch(
+                "plugin_backend.comet.CLIENT_ID_SCAN_CHUNK_SIZE", 7, create=True
+            ):
+                client_id = comet.extract_last_client_id("comet.log")
+
+        self.assertEqual(client_id, "222")
+
     def test_extract_last_client_id_returns_most_recent_match(self) -> None:
         log_path = "comet.log"
         with patch(
             "builtins.open",
-            mock_open(
-                read_data=(
-                    "Client identified as 111\n"
-                    "Unrelated log line\n"
-                    "Client identified as 222\n"
-                )
+            return_value=BytesIO(
+                b"Client identified as 111\n"
+                b"Unrelated log line\n"
+                b"Client identified as 222\n"
             ),
         ):
             client_id = comet.extract_last_client_id(log_path)
@@ -74,7 +95,10 @@ class CometLogTests(unittest.TestCase):
         self.assertEqual(client_id, "222")
 
     def test_extract_last_client_id_returns_none_without_match(self) -> None:
-        with patch("builtins.open", mock_open(read_data="No game started\n")):
+        with patch(
+            "builtins.open",
+            return_value=BytesIO(b"No game started\n"),
+        ):
             client_id = comet.extract_last_client_id("comet.log")
 
         self.assertIsNone(client_id)
@@ -102,10 +126,55 @@ class CometLogTests(unittest.TestCase):
 
 
 class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_switching_logs_clears_a_missing_client_id(self) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.current_client_id = "111"
+        first_handle = MagicMock()
+        first_handle.tell.return_value = 0
+        first_handle.readline.return_value = ""
+        second_handle = MagicMock()
+        second_handle.tell.return_value = 0
+        second_handle.readline.return_value = ""
+        sleep_calls = 0
+
+        async def stop_after_second_poll(_delay: float) -> None:
+            nonlocal sleep_calls
+            sleep_calls += 1
+            if sleep_calls == 2:
+                plugin.running = False
+
+        with patch.object(
+            plugin, "_find_latest_comet_log", side_effect=["old.log", "new.log"]
+        ):
+            with patch.object(
+                plugin, "_extract_last_client_id", side_effect=["111", None]
+            ):
+                with patch(
+                    "plugin_backend.plugin.os.stat",
+                    side_effect=[
+                        SimpleNamespace(st_ino=1, st_size=0),
+                        SimpleNamespace(st_ino=2, st_size=0),
+                    ],
+                ):
+                    with patch(
+                        "plugin_backend.plugin.open",
+                        side_effect=[first_handle, second_handle],
+                        create=True,
+                    ):
+                        with patch(
+                            "plugin_backend.plugin.asyncio.sleep",
+                            new=stop_after_second_poll,
+                        ):
+                            await plugin.watch_comet_log()
+
+        self.assertIsNone(plugin.current_client_id)
+
     async def test_get_status_clears_active_log_when_no_log_is_available(self) -> None:
         plugin = main.Plugin()
         plugin.running = True
         plugin.active_log_path = "comet.log"
+        plugin.current_client_id = "123"
 
         async def stop_after_wait(_delay: float) -> None:
             plugin.running = False
@@ -115,6 +184,7 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
                 await plugin.watch_comet_log()
 
         self.assertIsNone(plugin.active_log_path)
+        self.assertIsNone(plugin.current_client_id)
 
     async def test_get_status_reports_watcher_and_active_log(self) -> None:
         plugin = main.Plugin()
@@ -135,7 +205,7 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
             {
                 "running": True,
                 "active_log": "comet.log",
-                "configured_files": comet.COMET_LOG_PATHS,
+                "configured_files": list(comet.COMET_LOG_PATHS),
             },
         )
 

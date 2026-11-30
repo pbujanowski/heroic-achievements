@@ -1,0 +1,81 @@
+name: Bug report
+description: Report a reproducible problem with the plugin.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, check the README troubleshooting section and search existing issues.
+        Never attach Heroic's auth.json or share GOG access tokens. Redact personal information from logs.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: The installed plugin version.
+      placeholder: "e.g. 0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: heroic-install
+    attributes:
+      label: Heroic installation type
+      options:
+        - Flatpak
+        - Native
+        - AppImage
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: heroic-version
+    attributes:
+      label: Heroic version
+      placeholder: "e.g. 2.15.0"
+    validations:
+      required: true
+  - type: input
+    id: decky-version
+    attributes:
+      label: Decky Loader version
+      placeholder: "If known"
+  - type: input
+    id: steamos-version
+    attributes:
+      label: SteamOS version
+      placeholder: "If known"
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch ...
+        2. Open ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Plugin status
+      description: Include the Comet log status/path shown in the plugin, if relevant.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Optional. Redact usernames, tokens, and other personal information before posting.
+      render: text
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked that this report contains no passwords, GOG tokens, auth.json contents, or other secrets.
+          required: true

@@ -70,13 +70,20 @@ production bundle build with:
 pnpm run check
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request and release guidance.
+
 ## Releases
 
-To publish a release, bump the version in `package.json` in a pull request and
-merge it into `main`. Use a stable version such as `0.1.0` (not `0.0.x`).
-The release workflow builds and verifies the plugin ZIP, then creates a GitHub
-release tagged `v<version>` with `heroic-gog-achievements.zip` attached.
-Existing releases for the same version are left unchanged.
+To publish a release, bump `package.json` to a new version in a pull request and
+merge it into `main`. The release workflow builds and verifies the plugin ZIP,
+then creates a GitHub release tagged `v<version>` with
+`heroic-gog-achievements.zip` attached. Existing releases for the same version
+are left unchanged.
+
+## Compatibility
+
+See the [user-reported game compatibility list](docs/COMPATIBILITY.md). Please
+include your game store and setup details when reporting a result.
 
 ## Usage & Testing
 
@@ -106,6 +113,14 @@ echo '[2026-11-27T14:00:00Z INFO  comet::api::handlers::communication_service] U
 - **The test notification works, but achievements do not appear:** Unlock a new achievement while the plugin is running. The watcher starts at the end of the log and does not replay earlier entries. Check that Comet writes an `Unlocking achievement` line to its log.
 - **A notification appears with only the fallback name or without metadata:** The plugin uses the name from Comet when GOG metadata is unavailable. Check that you are logged into GOG in Heroic and that the Deck is online.
 - **The test notification does not appear:** The test button checks Decky's toast notifications independently of Comet. If it fails too, check that the plugin is running and that Decky notifications are working.
+
+## Support and community
+
+Use [Discussions Q&A](https://github.com/pbujanowski/heroic-gog-achievements/discussions/categories/q-a)
+for setup and troubleshooting questions. Report reproducible bugs and submit
+feature requests through the [issue forms](https://github.com/pbujanowski/heroic-gog-achievements/issues/new/choose);
+use the Ideas discussion category for early feedback. For security concerns, see
+[SECURITY.md](SECURITY.md). Never post GOG tokens or Heroic `auth.json` contents.
 
 ## How It Works
 
