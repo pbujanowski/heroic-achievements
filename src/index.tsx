@@ -29,19 +29,21 @@ export default definePlugin(() => {
     currentLang = "en";
   }
 
-  const syncLanguage = (language: Language) => {
-    void setPluginLanguage(language).catch((error: unknown) => {
+  const syncLanguage = async (language: Language) => {
+    try {
+      await setPluginLanguage(language);
+    } catch (error: unknown) {
       console.error("Failed to set achievement language:", error);
-    });
+    }
   };
 
-  const handleLanguageChange = (newLang: Language) => {
+  const handleLanguageChange = async (newLang: Language) => {
     currentLang = newLang;
     localStorage.setItem(STORAGE_KEY, newLang);
-    syncLanguage(newLang);
+    await syncLanguage(newLang);
   };
 
-  syncLanguage(currentLang);
+  void syncLanguage(currentLang);
 
   const listener = addEventListener<[data: AchievementEvent]>(
     ACHIEVEMENT_EVENT_NAME,
@@ -53,8 +55,8 @@ export default definePlugin(() => {
   const PluginPanel = () => {
     const [lang, setLangState] = useState<Language>(currentLang);
 
-    const updateLang = (newLang: Language) => {
-      handleLanguageChange(newLang);
+    const updateLang = async (newLang: Language) => {
+      await handleLanguageChange(newLang);
       setLangState(newLang);
     };
 

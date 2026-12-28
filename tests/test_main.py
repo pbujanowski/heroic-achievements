@@ -2,7 +2,9 @@ import asyncio
 import importlib
 import json
 import logging
+import os
 import sys
+import tempfile
 import unittest
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
@@ -14,6 +16,7 @@ from plugin_backend.gog_api import (
     GOGAchievementService,
     iter_auth_entries,
 )
+from plugin_backend.heroic_state import find_running_gog_client_id
 
 decky_stub = ModuleType("decky")
 setattr(decky_stub, "logger", logging.getLogger("test.decky"))
@@ -254,6 +257,79 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(open_calls, 2)
         self.assertEqual(plugin.active_log_path, "comet.log")
 
+    async def test_get_achievements_without_active_game_returns_clear_state(
+        self,
+    ) -> None:
+        plugin = main.Plugin()
+        plugin.current_client_id = "111"
+        with patch.object(plugin, "_find_running_gog_client_id", return_value=None):
+            result = await plugin.get_achievements()
+
+        self.assertEqual(
+            result,
+            {"client_id": None, "achievements": [], "error": "no_active_game"},
+        )
+
+    async def test_get_achievements_uses_active_client_id(self) -> None:
+        plugin = main.Plugin()
+        plugin.current_client_id = "456"
+        service_result = {
+            "achievements": [
+                {
+                    "key": "EXAMPLE",
+                    "name": "Example",
+                    "description": "",
+                    "icon_url": "",
+                    "unlocked": True,
+                    "unlock_time": "2026-12-01T12:00:00Z",
+                    "hidden": False,
+                }
+            ],
+            "error": None,
+        }
+        with patch.object(plugin, "_find_running_gog_client_id", return_value="456"):
+            with patch.object(
+                plugin.gog_api,
+                "get_game_achievements",
+                return_value=service_result,
+            ) as get_game_achievements:
+                result = await plugin.get_achievements()
+
+        self.assertEqual(result["client_id"], "456")
+        self.assertEqual(result["achievements"], service_result["achievements"])
+        self.assertIsNone(result["error"])
+        get_game_achievements.assert_called_once_with("456")
+
+
+class HeroicStateTests(unittest.TestCase):
+    def test_finds_running_gog_game_client_id_from_proc_environ(self) -> None:
+        with tempfile.TemporaryDirectory() as proc_root:
+            game_pid = os.path.join(proc_root, "321")
+            os.makedirs(game_pid)
+            with open(os.path.join(game_pid, "environ"), "wb") as environ_file:
+                environ_file.write(
+                    b"HEROIC_APP_SOURCE=gog\0HEROIC_APP_NAME=1423049311\0"
+                )
+            with open(os.path.join(game_pid, "cmdline"), "wb") as cmdline_file:
+                cmdline_file.write(b"/games/Cyberpunk2077.exe\0")
+
+            self.assertEqual(find_running_gog_client_id(proc_root), "1423049311")
+
+    def test_ignores_non_gog_and_helper_processes(self) -> None:
+        with tempfile.TemporaryDirectory() as proc_root:
+            epic_pid = os.path.join(proc_root, "10")
+            os.makedirs(epic_pid)
+            with open(os.path.join(epic_pid, "environ"), "wb") as environ_file:
+                environ_file.write(b"HEROIC_APP_SOURCE=epic\0HEROIC_APP_NAME=12345\0")
+            comet_pid = os.path.join(proc_root, "11")
+            os.makedirs(comet_pid)
+            with open(os.path.join(comet_pid, "environ"), "wb") as environ_file:
+                environ_file.write(b"HEROIC_APP_SOURCE=gog\0HEROIC_APP_NAME=999\0")
+            with open(os.path.join(comet_pid, "cmdline"), "wb") as cmdline_file:
+                cmdline_file.write(b"/usr/bin/comet\0")
+
+            self.assertIsNone(find_running_gog_client_id(proc_root))
+
 
 class GOGAchievementTests(unittest.TestCase):
     def test_achievement_metadata_is_cached_and_missing_key_uses_fallback(self) -> None:
@@ -462,6 +538,158 @@ class GOGAchievementTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "unexpected failure"):
                     service.get_achievement_metadata("456", "EXAMPLE_3", "Fallback")
+
+    def test_game_achievements_include_unlocked_and_locked_entries(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = {
+            "items": [
+                {
+                    "achievement_key": "UNLOCKED",
+                    "name": "Unlocked achievement",
+                    "description": "Done",
+                    "image_url_unlocked": "//cdn.example/unlocked.png",
+                    "image_url_locked": "//cdn.example/locked.png",
+                    "date_unlocked": "2026-12-01T12:00:00Z",
+                    "visible": True,
+                },
+                {
+                    "achievement_key": "LOCKED",
+                    "name": "Locked achievement",
+                    "description": "Not done",
+                    "image_url_unlocked": "//cdn.example/unlocked2.png",
+                    "image_url_locked": "//cdn.example/locked2.png",
+                    "date_unlocked": None,
+                },
+                {
+                    "achievement_key": "HIDDEN",
+                    "name": "Secret",
+                    "visible": False,
+                },
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(service, "_fetch_json", return_value=response):
+                result = service.get_game_achievements("456")
+
+        self.assertIsNone(result["error"])
+        entries = {entry["key"]: entry for entry in result["achievements"]}
+        self.assertEqual(
+            entries["UNLOCKED"],
+            {
+                "key": "UNLOCKED",
+                "name": "Unlocked achievement",
+                "description": "Done",
+                "icon_url": "https://cdn.example/unlocked.png",
+                "unlocked": True,
+                "unlock_time": "2026-12-01T12:00:00Z",
+                "hidden": False,
+            },
+        )
+        self.assertEqual(entries["LOCKED"]["unlocked"], False)
+        self.assertEqual(
+            entries["LOCKED"]["icon_url"], "https://cdn.example/locked2.png"
+        )
+        self.assertTrue(entries["HIDDEN"]["hidden"])
+
+    def test_game_achievements_force_refresh_updates_unlock_state(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        locked_response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE",
+                    "name": "Example",
+                    "date_unlocked": None,
+                }
+            ]
+        }
+        unlocked_response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE",
+                    "name": "Example",
+                    "date_unlocked": "2026-12-01T12:00:00Z",
+                }
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(
+                service,
+                "_fetch_json",
+                side_effect=[locked_response, unlocked_response],
+            ) as fetch:
+                first = service.get_game_achievements("456")
+                service.get_achievement_metadata("456", "EXAMPLE", "Fallback")
+                second = service.get_game_achievements("456")
+
+        self.assertFalse(first["achievements"][0]["unlocked"])
+        self.assertTrue(second["achievements"][0]["unlocked"])
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_game_achievements_report_fetch_failure_without_cache(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(service, "_fetch_json", side_effect=TimeoutError("x")):
+                with self.assertLogs("test.gog", level="ERROR"):
+                    result = service.get_game_achievements("456")
+
+        self.assertEqual(result, {"achievements": [], "error": "fetch_failed"})
+
+    def test_log_unlock_marks_gog_achievement_unlocked_until_api_catches_up(
+        self,
+    ) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        locked_response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE",
+                    "name": "Example",
+                    "image_url_unlocked": "//cdn.example/unlocked.png",
+                    "image_url_locked": "//cdn.example/locked.png",
+                    "date_unlocked": None,
+                }
+            ]
+        }
+        unlocked_response = {
+            "items": [
+                {
+                    "achievement_key": "EXAMPLE",
+                    "name": "Example",
+                    "image_url_unlocked": "//cdn.example/unlocked.png",
+                    "image_url_locked": "//cdn.example/locked.png",
+                    "date_unlocked": "2026-12-01T12:00:00Z",
+                }
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(
+                service,
+                "_fetch_json",
+                side_effect=[locked_response, locked_response, unlocked_response],
+            ):
+                initial = service.get_game_achievements("456")
+                initial_unlocked = initial["achievements"][0]["unlocked"]
+                unlock_time = service.mark_achievement_unlocked("456", "EXAMPLE")
+                optimistic = service.get_game_achievements("456")
+                synced = service.get_game_achievements("456")
+
+        self.assertFalse(initial_unlocked)
+        self.assertTrue(optimistic["achievements"][0]["unlocked"])
+        self.assertEqual(optimistic["achievements"][0]["unlock_time"], unlock_time)
+        self.assertEqual(
+            optimistic["achievements"][0]["icon_url"],
+            "https://cdn.example/unlocked.png",
+        )
+        self.assertEqual(
+            synced["achievements"][0]["unlock_time"], "2026-12-01T12:00:00Z"
+        )
 
 
 if __name__ == "__main__":

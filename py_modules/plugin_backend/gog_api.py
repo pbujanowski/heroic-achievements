@@ -5,9 +5,17 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, Iterator, Optional, Sequence, Tuple
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from plugin_backend.models import AchievementCache, AchievementMetadata, Language
+from plugin_backend.models import (
+    AchievementCache,
+    AchievementCatalogCache,
+    AchievementItem,
+    AchievementMetadata,
+    AchievementsResult,
+    Language,
+)
 
 HEROIC_GOG_AUTH_PATHS = (
     os.path.expanduser(
@@ -75,6 +83,12 @@ def read_heroic_gog_auth(
     return None, None
 
 
+def _normalize_image_url(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        return ""
+    return "https:" + value if value.startswith("//") else value
+
+
 class GOGAchievementService:
     def __init__(
         self,
@@ -84,6 +98,8 @@ class GOGAchievementService:
         self.logger = logger
         self.auth_paths = auth_paths
         self.achievements_cache: AchievementCache = {}
+        self.achievement_catalogs: AchievementCatalogCache = {}
+        self._unlocked_overrides: Dict[Tuple[str, str], str] = {}
         self.language: Language = "en"
         self._retry_after: Dict[Tuple[str, Language], float] = {}
         self._ssl_context: Optional[ssl.SSLContext] = None
@@ -136,7 +152,7 @@ class GOGAchievementService:
 
     def _fetch_achievement_catalog(
         self, client_id: str, language: Language
-    ) -> Dict[str, AchievementMetadata]:
+    ) -> Tuple[Dict[str, AchievementMetadata], List[AchievementItem]]:
         token, user_id = self._get_heroic_gog_auth()
         if not token or not user_id:
             self.logger.warning(
@@ -160,6 +176,7 @@ class GOGAchievementService:
             raise ValueError("GOG achievements API returned an invalid items value")
 
         mapped: Dict[str, AchievementMetadata] = {}
+        catalog: List[AchievementItem] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
@@ -174,20 +191,94 @@ class GOGAchievementService:
             if not isinstance(description, str):
                 description = ""
 
-            icon = item.get("image_url_unlocked")
-            if not isinstance(icon, str) or not icon:
-                icon = item.get("image_url_locked")
-            if not isinstance(icon, str):
-                icon = ""
-            if icon.startswith("//"):
-                icon = "https:" + icon
+            unlocked_icon = _normalize_image_url(item.get("image_url_unlocked"))
+            locked_icon = _normalize_image_url(item.get("image_url_locked"))
+            metadata_icon = unlocked_icon or locked_icon
+
+            raw_unlock_time = item.get("date_unlocked")
+            unlock_time = (
+                raw_unlock_time.strip()
+                if isinstance(raw_unlock_time, str) and raw_unlock_time.strip()
+                else None
+            )
+            unlocked = unlock_time is not None
+            override_key = (client_id, key)
+            override_time = self._unlocked_overrides.get(override_key)
+            if override_time is not None:
+                if unlocked:
+                    self._unlocked_overrides.pop(override_key, None)
+                else:
+                    unlocked = True
+                    unlock_time = override_time
+            visible = item.get("visible")
+            hidden = visible is False
+
             mapped[key] = {
                 "name": name,
                 "description": description,
-                "icon_url": icon,
+                "icon_url": metadata_icon,
             }
+            catalog.append(
+                {
+                    "key": key,
+                    "name": name,
+                    "description": description,
+                    "icon_url": (unlocked_icon or locked_icon)
+                    if unlocked
+                    else (locked_icon or unlocked_icon),
+                    "unlocked": unlocked,
+                    "unlock_time": unlock_time,
+                    "hidden": hidden,
+                }
+            )
 
-        return mapped
+        return mapped, catalog
+
+    def _get_catalog(
+        self,
+        client_id: str,
+        language: Language,
+        force_refresh: bool = False,
+    ) -> Tuple[Dict[str, AchievementMetadata], List[AchievementItem], bool]:
+        cache_key = (client_id, language)
+        now = time.monotonic()
+        for failed_key, retry_after in tuple(self._retry_after.items()):
+            if retry_after <= now:
+                del self._retry_after[failed_key]
+
+        cached_metadata = self.achievements_cache.get(cache_key, {})
+        cached_catalog = self.achievement_catalogs.get(cache_key, [])
+        retry_after = self._retry_after.get(cache_key)
+        if retry_after is not None and now < retry_after:
+            return cached_metadata, cached_catalog, True
+
+        if not force_refresh and cache_key in self.achievements_cache:
+            return cached_metadata, cached_catalog, False
+
+        self._retry_after.pop(cache_key, None)
+        try:
+            mapped, catalog = self._fetch_achievement_catalog(client_id, language)
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ) as error:
+            self.logger.error("Failed to fetch achievements from GOG API: %s", error)
+            self._retry_after[cache_key] = (
+                time.monotonic() + GOG_API_RETRY_COOLDOWN_SECONDS
+            )
+            return cached_metadata, cached_catalog, True
+
+        self.achievements_cache[cache_key] = mapped
+        self.achievement_catalogs[cache_key] = catalog
+        self.logger.info(
+            "Cached %s achievements for client_id=%s, language=%s.",
+            len(mapped),
+            client_id,
+            language,
+        )
+        return mapped, catalog, False
 
     def get_achievement_metadata(
         self,
@@ -195,47 +286,14 @@ class GOGAchievementService:
         ach_key: str,
         fallback_name: str,
     ) -> AchievementMetadata:
-        language = self.language
-        cache_key = (client_id, language) if client_id else None
-        retry_in_cooldown = False
-        if cache_key is not None and cache_key not in self.achievements_cache:
-            now = time.monotonic()
-            for failed_key, retry_after in tuple(self._retry_after.items()):
-                if retry_after <= now:
-                    del self._retry_after[failed_key]
+        if client_id:
+            cached_game, _, retry_in_cooldown = self._get_catalog(
+                client_id, self.language
+            )
+        else:
+            cached_game = {}
+            retry_in_cooldown = False
 
-            retry_after = self._retry_after.get(cache_key)
-            if retry_after is not None and now < retry_after:
-                retry_in_cooldown = True
-            else:
-                self._retry_after.pop(cache_key, None)
-                try:
-                    mapped = self._fetch_achievement_catalog(cache_key[0], language)
-                except (
-                    urllib.error.URLError,
-                    TimeoutError,
-                    OSError,
-                    ValueError,
-                ) as error:
-                    self.logger.error(
-                        "Failed to fetch achievements from GOG API: %s", error
-                    )
-                    self._retry_after[cache_key] = (
-                        time.monotonic() + GOG_API_RETRY_COOLDOWN_SECONDS
-                    )
-                    retry_in_cooldown = True
-                else:
-                    self.achievements_cache[cache_key] = mapped
-                    self.logger.info(
-                        "Cached %s achievements for client_id=%s, language=%s.",
-                        len(mapped),
-                        client_id,
-                        language,
-                    )
-
-        cached_game = (
-            self.achievements_cache.get(cache_key, {}) if cache_key is not None else {}
-        )
         if ach_key in cached_game:
             return cached_game[ach_key]
 
@@ -255,4 +313,33 @@ class GOGAchievementService:
             "name": fallback_name or ach_key,
             "description": "",
             "icon_url": "",
+        }
+
+    def mark_achievement_unlocked(self, client_id: Optional[str], ach_key: str) -> str:
+        unlock_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if not client_id:
+            return unlock_time
+
+        self._unlocked_overrides[(client_id, ach_key)] = unlock_time
+        for cache_key, catalog in self.achievement_catalogs.items():
+            if cache_key[0] != client_id:
+                continue
+            metadata = self.achievements_cache.get(cache_key, {}).get(ach_key)
+            for entry in catalog:
+                if entry["key"] != ach_key:
+                    continue
+                entry["unlocked"] = True
+                entry["unlock_time"] = unlock_time
+                if metadata and metadata["icon_url"]:
+                    entry["icon_url"] = metadata["icon_url"]
+                break
+        return unlock_time
+
+    def get_game_achievements(self, client_id: str) -> AchievementsResult:
+        _, catalog, fetch_failed = self._get_catalog(
+            client_id, self.language, force_refresh=True
+        )
+        return {
+            "achievements": catalog,
+            "error": "fetch_failed" if fetch_failed else None,
         }
