@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 from plugin_backend import comet
 from plugin_backend.gog_api import (
@@ -16,10 +16,12 @@ from plugin_backend.gog_api import (
     GOGAchievementService,
     iter_auth_entries,
 )
+from plugin_backend.heroic_library import find_game_title, read_gog_library_titles
 from plugin_backend.heroic_state import find_running_gog_client_id
 
 decky_stub = ModuleType("decky")
 setattr(decky_stub, "logger", logging.getLogger("test.decky"))
+setattr(decky_stub, "emit", AsyncMock())
 with patch.dict(sys.modules, {"decky": decky_stub}):
     main = importlib.import_module("main")
 
@@ -197,6 +199,7 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
         plugin = main.Plugin()
         plugin.running = True
         plugin.active_log_path = "comet.log"
+        plugin.current_client_id = "123"
         task = asyncio.create_task(asyncio.sleep(60))
         plugin.monitoring_task = task
 
@@ -212,6 +215,7 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
             {
                 "running": True,
                 "active_log": "comet.log",
+                "active_client_id": "123",
                 "configured_files": list(comet.COMET_LOG_PATHS),
             },
         )
@@ -267,7 +271,12 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             result,
-            {"client_id": None, "achievements": [], "error": "no_active_game"},
+            {
+                "client_id": None,
+                "game_title": None,
+                "achievements": [],
+                "error": "no_active_game",
+            },
         )
 
     async def test_get_achievements_uses_active_client_id(self) -> None:
@@ -288,17 +297,106 @@ class PluginLogWatcherTests(unittest.IsolatedAsyncioTestCase):
             "error": None,
         }
         with patch.object(plugin, "_find_running_gog_client_id", return_value="456"):
-            with patch.object(
-                plugin.gog_api,
-                "get_game_achievements",
-                return_value=service_result,
-            ) as get_game_achievements:
-                result = await plugin.get_achievements()
+            with patch.object(plugin, "_find_game_title", return_value="Example Game"):
+                with patch.object(
+                    plugin.gog_api,
+                    "get_game_achievements",
+                    return_value=service_result,
+                ) as get_game_achievements:
+                    result = await plugin.get_achievements()
 
         self.assertEqual(result["client_id"], "456")
+        self.assertEqual(result["game_title"], "Example Game")
         self.assertEqual(result["achievements"], service_result["achievements"])
         self.assertIsNone(result["error"])
         get_game_achievements.assert_called_once_with("456")
+
+    async def test_unlock_event_includes_game_context_rarity_and_completion(
+        self,
+    ) -> None:
+        plugin = main.Plugin()
+        plugin.running = True
+        plugin.current_client_id = "456"
+        handle = MagicMock()
+        handle.tell.return_value = 0
+        lines = iter(
+            [
+                "Client identified as 456\n",
+                "Unlocking achievement FINAL, Final achievement\n",
+                "",
+            ]
+        )
+        handle.readline.side_effect = lambda: next(lines)
+        sleep_calls = 0
+
+        async def stop_after_wait(_delay: float) -> None:
+            nonlocal sleep_calls
+            sleep_calls += 1
+            plugin.running = False
+
+        metadata = {
+            "name": "Final achievement",
+            "description": "Finish the game",
+            "icon_url": "https://cdn.example/final.png",
+            "rarity": 2.5,
+        }
+        with patch.object(plugin, "_find_latest_comet_log", return_value="comet.log"):
+            with patch.object(
+                plugin, "_find_running_gog_client_id", return_value="456"
+            ):
+                with patch.object(
+                    plugin, "_find_game_title", return_value="Example Game"
+                ):
+                    with patch(
+                        "plugin_backend.plugin.os.stat",
+                        return_value=SimpleNamespace(st_ino=1, st_size=0, st_mtime=0.0),
+                    ):
+                        with patch(
+                            "plugin_backend.plugin.open",
+                            return_value=handle,
+                            create=True,
+                        ):
+                            with patch(
+                                "plugin_backend.plugin.asyncio.sleep",
+                                new=stop_after_wait,
+                            ):
+                                with patch.object(
+                                    plugin.gog_api,
+                                    "mark_achievement_unlocked",
+                                    return_value="2026-12-28T12:00:00Z",
+                                ):
+                                    with patch.object(
+                                        plugin.gog_api,
+                                        "get_achievement_metadata",
+                                        return_value=metadata,
+                                    ):
+                                        with patch.object(
+                                            plugin.gog_api,
+                                            "get_achievement_progress",
+                                            return_value=(5, 5),
+                                        ):
+                                            with patch.object(
+                                                decky_stub,
+                                                "emit",
+                                                new=AsyncMock(),
+                                            ) as emit:
+                                                await plugin.watch_comet_log()
+
+        emit.assert_awaited_once_with(
+            "gog_achievement",
+            {
+                "key": "FINAL",
+                "title": "Final achievement",
+                "description": "Finish the game",
+                "icon_url": "https://cdn.example/final.png",
+                "unlock_time": "2026-12-28T12:00:00Z",
+                "rarity": 2.5,
+                "game_title": "Example Game",
+                "unlocked_count": 5,
+                "total_count": 5,
+                "completed": True,
+            },
+        )
 
 
 class HeroicStateTests(unittest.TestCase):
@@ -331,6 +429,74 @@ class HeroicStateTests(unittest.TestCase):
             self.assertIsNone(find_running_gog_client_id(proc_root))
 
 
+class HeroicLibraryTests(unittest.TestCase):
+    def test_reads_gog_titles_from_cache_and_legacy_library_files(self) -> None:
+        with tempfile.TemporaryDirectory() as config_root:
+            cache_dir = os.path.join(config_root, "store_cache")
+            legacy_dir = os.path.join(config_root, "gog_store")
+            os.makedirs(cache_dir)
+            os.makedirs(legacy_dir)
+            cache_path = os.path.join(cache_dir, "gog_library.json")
+            legacy_path = os.path.join(legacy_dir, "library.json")
+            with open(cache_path, "w", encoding="utf-8") as cache_file:
+                json.dump(
+                    {
+                        "games": [
+                            {"app_name": "1423049311", "title": "Cyberpunk 2077"},
+                            {"app_name": "bad", "title": "  "},
+                        ]
+                    },
+                    cache_file,
+                )
+            with open(legacy_path, "w", encoding="utf-8") as legacy_file:
+                json.dump(
+                    {
+                        "games": [
+                            {"appName": 1207658924, "title": "Legacy Game"},
+                            {"app_name": "1423049311", "title": "Duplicate"},
+                        ]
+                    },
+                    legacy_file,
+                )
+
+            titles = read_gog_library_titles([cache_path, legacy_path])
+
+        self.assertEqual(
+            titles,
+            {"1423049311": "Cyberpunk 2077", "1207658924": "Legacy Game"},
+        )
+
+    def test_find_game_title_returns_none_for_unknown_or_missing_client_id(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as config_root:
+            path = os.path.join(config_root, "gog_library.json")
+            with open(path, "w", encoding="utf-8") as library_file:
+                json.dump(
+                    {"games": [{"app_name": "123", "title": "Known"}]}, library_file
+                )
+
+            self.assertEqual(find_game_title("123", [path]), "Known")
+            self.assertIsNone(find_game_title("456", [path]))
+            self.assertIsNone(find_game_title(None, [path]))
+
+    def test_malformed_library_file_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as config_root:
+            broken_path = os.path.join(config_root, "broken.json")
+            valid_path = os.path.join(config_root, "valid.json")
+            with open(broken_path, "w", encoding="utf-8") as broken_file:
+                broken_file.write("{not json")
+            with open(valid_path, "w", encoding="utf-8") as valid_file:
+                json.dump(
+                    {"games": [{"app_name": "123", "title": "Valid"}]}, valid_file
+                )
+
+            with self.assertLogs(level="WARNING"):
+                titles = read_gog_library_titles([broken_path, valid_path])
+
+        self.assertEqual(titles, {"123": "Valid"})
+
+
 class GOGAchievementTests(unittest.TestCase):
     def test_achievement_metadata_is_cached_and_missing_key_uses_fallback(self) -> None:
         service = GOGAchievementService(logging.getLogger("test.gog"))
@@ -341,6 +507,7 @@ class GOGAchievementTests(unittest.TestCase):
                     "name": "Example achievement",
                     "description": "Example description",
                     "image_url_unlocked": "//cdn.example/icon.png",
+                    "rarity": 12.46,
                 }
             ]
         }
@@ -362,9 +529,11 @@ class GOGAchievementTests(unittest.TestCase):
                 "name": "Example achievement",
                 "description": "Example description",
                 "icon_url": "https://cdn.example/icon.png",
+                "rarity": 12.5,
             },
         )
         self.assertEqual(missing["name"], "Fallback")
+        self.assertIsNone(missing["rarity"])
         self.assertEqual(fetch.call_count, 1)
         self.assertEqual(
             fetch.call_args.args[0],
@@ -468,6 +637,7 @@ class GOGAchievementTests(unittest.TestCase):
                     "description": None,
                     "image_url_unlocked": ["invalid"],
                     "image_url_locked": "//cdn.example/locked.png",
+                    "rarity": "not-a-number",
                 }
             ]
         }
@@ -485,6 +655,7 @@ class GOGAchievementTests(unittest.TestCase):
                 "name": "EXAMPLE_2",
                 "description": "",
                 "icon_url": "https://cdn.example/locked.png",
+                "rarity": None,
             },
         )
 
@@ -551,6 +722,7 @@ class GOGAchievementTests(unittest.TestCase):
                     "image_url_locked": "//cdn.example/locked.png",
                     "date_unlocked": "2026-12-01T12:00:00Z",
                     "visible": True,
+                    "rarity": 4.2,
                 },
                 {
                     "achievement_key": "LOCKED",
@@ -585,8 +757,10 @@ class GOGAchievementTests(unittest.TestCase):
                 "unlocked": True,
                 "unlock_time": "2026-12-01T12:00:00Z",
                 "hidden": False,
+                "rarity": 4.2,
             },
         )
+        self.assertIsNone(entries["LOCKED"]["rarity"])
         self.assertEqual(entries["LOCKED"]["unlocked"], False)
         self.assertEqual(
             entries["LOCKED"]["icon_url"], "https://cdn.example/locked2.png"
@@ -690,6 +864,27 @@ class GOGAchievementTests(unittest.TestCase):
         self.assertEqual(
             synced["achievements"][0]["unlock_time"], "2026-12-01T12:00:00Z"
         )
+
+    def test_progress_reflects_cached_catalog_and_optimistic_unlock(self) -> None:
+        service = GOGAchievementService(logging.getLogger("test.gog"))
+        response = {
+            "items": [
+                {"achievement_key": "ONE", "name": "One", "date_unlocked": "x"},
+                {"achievement_key": "TWO", "name": "Two"},
+            ]
+        }
+        with patch.object(
+            service, "_get_heroic_gog_auth", return_value=("token", "123")
+        ):
+            with patch.object(service, "_fetch_json", return_value=response):
+                service.get_game_achievements("456")
+                before = service.get_achievement_progress("456")
+                service.mark_achievement_unlocked("456", "TWO")
+                after = service.get_achievement_progress("456")
+
+        self.assertEqual(before, (1, 2))
+        self.assertEqual(after, (2, 2))
+        self.assertIsNone(service.get_achievement_progress(None))
 
 
 if __name__ == "__main__":

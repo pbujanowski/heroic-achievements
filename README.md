@@ -15,9 +15,12 @@ A lightweight [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) 
 ## Features
 
 - **Real-time Comet Log Monitoring:** Watches Heroic's integrated Comet runner log (`comet.log`) with minimal background overhead.
-- **Localized Achievement Metadata:** Fetches achievement names, descriptions, and icons from the GOG Gameplay API using the selected plugin language (English or Polish).
+- **Rich Achievement Notifications:** Shows the achievement name, description, icon, Heroic game title, unlock progress, and global rarity. Rare achievements (under 10% of players) get a gold glow, and completing every achievement in a game triggers a special completion toast.
+- **Game Achievements Panel:** Browse the active game's achievements with a circular completion ring, filters (including rare achievements), unlock dates, hidden-achievement masking, and rarity badges. The panel detects game launches and exits automatically while open.
+- **Notification Preferences:** Toggle achievement toasts and their sound independently from the Quick Access Menu.
+- **Localized Achievement Metadata:** Fetches achievement names, descriptions, icons, and rarity from the GOG Gameplay API using the selected plugin language (English or Polish).
 - **Multi-language Support:** The plugin UI and notification text support **English** (default) and **Polish**, switchable directly from the Quick Access Menu (`...`).
-- **Flatpak & Native Support:** Automatically detects Heroic Games Launcher installed via Flatpak (Discover Store) or native/AppImage paths.
+- **Flatpak & Native Support:** Automatically detects Heroic Games Launcher installed via Flatpak (Discover Store) or native/AppImage paths, including game titles from Heroic's GOG library cache.
 - **Offline Fallback:** If offline or if API metadata is unavailable, seamlessly falls back to the achievement name reported by Comet.
 
 ## Prerequisites
@@ -91,7 +94,7 @@ include your game store and setup details when reporting a result.
 2. Open **Heroic Achievements** in the Decky Quick Access Menu (`...`).
 3. Check **Comet Log Watcher Status** for the current watcher state and active log path. Use **Refresh status** after launching a GOG game if the panel was already open.
 4. Select your preferred interface **Language** (`English` or `Polski`).
-5. Click **Test Achievement Notification** to preview the Steam toast notification.
+5. Click **Test Achievement Notification** or **Test Completion Notification** to preview both toast styles.
 
 ### Simulating an Achievement Unlock via Terminal
 
@@ -126,8 +129,8 @@ use the Ideas discussion category for early feedback. For security concerns, see
 
 1. When you play a GOG game via Heroic, Heroic runs **Comet** in the background to handle GOG Galaxy SDK calls.
 2. When an achievement is triggered, Comet writes `Unlocking achievement <KEY>, <NAME>` to `comet.log`.
-3. The plugin's Python backend tails `comet.log`, identifies the active game's `client_id`, queries `gameplay.gog.com` using your local Heroic GOG token (`gog_store/auth.json`) and the selected interface language for achievement metadata and icon URLs, and emits an event to the Decky frontend.
-4. The React frontend renders a native Steam notification (`toaster.toast`) with the trophy icon, achievement title, and description.
+3. The plugin's Python backend tails `comet.log`, identifies the active game's `client_id`, resolves its title from Heroic's GOG library cache, queries `gameplay.gog.com` using your local Heroic GOG token (`gog_store/auth.json`) and the selected interface language for achievement metadata, rarity, and icon URLs, and emits an event to the Decky frontend.
+4. The React frontend renders a native Steam notification (`toaster.toast`) with the trophy icon, achievement details, game context, progress, rarity styling, and a special celebration when all achievements are unlocked.
 
 ## Privacy
 

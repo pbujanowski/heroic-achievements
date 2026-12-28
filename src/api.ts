@@ -7,6 +7,7 @@ export type AchievementsError = "no_active_game" | "fetch_failed";
 export interface PluginStatus {
   running: boolean;
   active_log: string | null;
+  active_client_id: string | null;
   configured_files: string[];
 }
 
@@ -16,6 +17,11 @@ export interface AchievementEvent {
   description?: string;
   icon_url?: string;
   unlock_time?: string;
+  rarity?: number | null;
+  game_title?: string | null;
+  unlocked_count?: number;
+  total_count?: number;
+  completed?: boolean;
 }
 
 export interface Achievement {
@@ -26,10 +32,12 @@ export interface Achievement {
   unlocked: boolean;
   unlock_time: string | null;
   hidden: boolean;
+  rarity: number | null;
 }
 
 export interface AchievementsResponse {
   client_id: string | null;
+  game_title: string | null;
   achievements: Achievement[];
   error: AchievementsError | null;
 }

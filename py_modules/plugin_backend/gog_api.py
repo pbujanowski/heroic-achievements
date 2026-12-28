@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import ssl
 import time
@@ -87,6 +88,18 @@ def _normalize_image_url(value: Any) -> str:
     if not isinstance(value, str) or not value:
         return ""
     return "https:" + value if value.startswith("//") else value
+
+
+def _normalize_rarity(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        rarity = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(rarity) or rarity < 0 or rarity > 100:
+        return None
+    return round(rarity, 1)
 
 
 class GOGAchievementService:
@@ -194,6 +207,7 @@ class GOGAchievementService:
             unlocked_icon = _normalize_image_url(item.get("image_url_unlocked"))
             locked_icon = _normalize_image_url(item.get("image_url_locked"))
             metadata_icon = unlocked_icon or locked_icon
+            rarity = _normalize_rarity(item.get("rarity"))
 
             raw_unlock_time = item.get("date_unlocked")
             unlock_time = (
@@ -217,6 +231,7 @@ class GOGAchievementService:
                 "name": name,
                 "description": description,
                 "icon_url": metadata_icon,
+                "rarity": rarity,
             }
             catalog.append(
                 {
@@ -229,6 +244,7 @@ class GOGAchievementService:
                     "unlocked": unlocked,
                     "unlock_time": unlock_time,
                     "hidden": hidden,
+                    "rarity": rarity,
                 }
             )
 
@@ -313,6 +329,7 @@ class GOGAchievementService:
             "name": fallback_name or ach_key,
             "description": "",
             "icon_url": "",
+            "rarity": None,
         }
 
     def mark_achievement_unlocked(self, client_id: Optional[str], ach_key: str) -> str:
@@ -334,6 +351,17 @@ class GOGAchievementService:
                     entry["icon_url"] = metadata["icon_url"]
                 break
         return unlock_time
+
+    def get_achievement_progress(
+        self, client_id: Optional[str]
+    ) -> Optional[Tuple[int, int]]:
+        if not client_id:
+            return None
+        catalog = self.achievement_catalogs.get((client_id, self.language))
+        if not catalog:
+            return None
+        unlocked_count = sum(1 for entry in catalog if entry["unlocked"])
+        return unlocked_count, len(catalog)
 
     def get_game_achievements(self, client_id: str) -> AchievementsResult:
         _, catalog, fetch_failed = self._get_catalog(
