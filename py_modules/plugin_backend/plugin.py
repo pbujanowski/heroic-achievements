@@ -5,6 +5,7 @@ from typing import Optional, TextIO
 import decky
 from plugin_backend import comet
 from plugin_backend.gog_api import GOGAchievementService
+from plugin_backend.heroic_state import find_running_gog_client_id
 from plugin_backend.models import (
     AchievementCache,
     AchievementEventPayload,
@@ -14,6 +15,7 @@ from plugin_backend.models import (
 ACHIEVEMENT_EVENT_NAME = "gog_achievement"
 COMET_LOG_POLL_INTERVAL_SECONDS = 0.4
 COMET_LOG_RETRY_INTERVAL_SECONDS = 2.0
+ACTIVE_GAME_POLL_INTERVAL_SECONDS = 2.0
 PLUGIN_LOG_NAME = "Heroic Achievements"
 
 
@@ -64,6 +66,21 @@ class Plugin:
     def _extract_last_client_id(self, log_path: str) -> Optional[str]:
         return comet.extract_last_client_id(log_path, decky.logger)
 
+    def _find_running_gog_client_id(self) -> Optional[str]:
+        return find_running_gog_client_id()
+
+    def _update_active_game(self) -> Optional[str]:
+        active_client_id = self._find_running_gog_client_id()
+        if active_client_id != self.current_client_id:
+            self.current_client_id = active_client_id
+            if active_client_id:
+                decky.logger.info(
+                    f"Detected active GOG game client_id: {active_client_id}"
+                )
+            else:
+                decky.logger.info("No active GOG game process detected.")
+        return active_client_id
+
     def get_achievement_metadata(
         self,
         client_id: Optional[str],
@@ -75,13 +92,38 @@ class Plugin:
     def set_language(self, language: str) -> None:
         self.gog_api.set_language(language)
 
+    async def get_achievements(self) -> dict[str, object]:
+        loop = asyncio.get_running_loop()
+        client_id = await loop.run_in_executor(None, self._update_active_game)
+        if not client_id:
+            return {
+                "client_id": None,
+                "achievements": [],
+                "error": "no_active_game",
+            }
+
+        result = await loop.run_in_executor(
+            None, self.gog_api.get_game_achievements, client_id
+        )
+        return {
+            "client_id": client_id,
+            "achievements": result["achievements"],
+            "error": result["error"],
+        }
+
     async def watch_comet_log(self) -> None:
         current_path: Optional[str] = None
         file_handle: Optional[TextIO] = None
         current_inode: Optional[int] = None
+        last_active_game_poll = 0.0
 
         try:
             while self.running:
+                now = asyncio.get_running_loop().time()
+                if now - last_active_game_poll >= ACTIVE_GAME_POLL_INTERVAL_SECONDS:
+                    last_active_game_poll = now
+                    self._update_active_game()
+
                 latest_path = self._find_latest_comet_log()
 
                 if not latest_path:
@@ -91,7 +133,7 @@ class Plugin:
                     current_path = None
                     current_inode = None
                     self.active_log_path = None
-                    self.current_client_id = None
+                    self._update_active_game()
                     await asyncio.sleep(COMET_LOG_RETRY_INTERVAL_SECONDS)
                     continue
 
@@ -104,10 +146,7 @@ class Plugin:
                         current_path = latest_path
                         current_inode = stat.st_ino
                         self.active_log_path = current_path
-
-                        self.current_client_id = self._extract_last_client_id(
-                            current_path
-                        )
+                        self._update_active_game()
 
                         file_handle = open(
                             current_path,
@@ -145,6 +184,9 @@ class Plugin:
                                 f"client_id={self.current_client_id}"
                             )
 
+                            unlock_time = self.gog_api.mark_achievement_unlocked(
+                                self.current_client_id, achievement.key
+                            )
                             loop = asyncio.get_running_loop()
                             metadata = await loop.run_in_executor(
                                 None,
@@ -155,9 +197,11 @@ class Plugin:
                             )
 
                             payload: AchievementEventPayload = {
+                                "key": achievement.key,
                                 "title": metadata["name"],
                                 "description": metadata["description"],
                                 "icon_url": metadata["icon_url"],
+                                "unlock_time": unlock_time,
                             }
                             await decky.emit(ACHIEVEMENT_EVENT_NAME, payload)
                     else:
