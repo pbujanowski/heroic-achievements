@@ -7,6 +7,7 @@ class AchievementMetadata(TypedDict):
     name: str
     description: str
     icon_url: str
+    rarity: Optional[float]
 
 
 class AchievementItem(TypedDict):
@@ -17,6 +18,7 @@ class AchievementItem(TypedDict):
     unlocked: bool
     unlock_time: Optional[str]
     hidden: bool
+    rarity: Optional[float]
 
 
 class AchievementEventPayload(TypedDict):
@@ -25,6 +27,11 @@ class AchievementEventPayload(TypedDict):
     description: str
     icon_url: str
     unlock_time: str
+    rarity: Optional[float]
+    game_title: Optional[str]
+    unlocked_count: int
+    total_count: int
+    completed: bool
 
 
 class AchievementsResult(TypedDict):

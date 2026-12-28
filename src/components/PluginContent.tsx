@@ -1,13 +1,15 @@
-import { addEventListener, removeEventListener, toaster } from "@decky/api";
+import { addEventListener, removeEventListener } from "@decky/api";
 import {
   ButtonItem,
   DropdownItem,
   Field,
   PanelSection,
   PanelSectionRow,
+  ToggleField,
 } from "@decky/ui";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { FaCheckCircle, FaLock, FaTrophy } from "react-icons/fa";
+import { formatRarityPercent, isRareAchievement } from "../achievements";
 import {
   ACHIEVEMENT_EVENT_NAME,
   type Achievement,
@@ -17,15 +19,15 @@ import {
   getPluginStatus,
   type PluginStatus,
 } from "../api";
-import {
-  ACHIEVEMENT_TOAST_DURATION_MS,
-  ACHIEVEMENT_TOAST_SOUND,
-} from "../notifications";
+import { showAchievementToast } from "../notifications";
+import type { PluginSettings } from "../settings";
 import { type Language, SUPPORTED_LANGUAGES, translations } from "../translations";
 
 interface PluginContentProps {
   lang: Language;
   onLanguageChange: (language: Language) => void | Promise<void>;
+  settings: PluginSettings;
+  onSettingsChange: (settings: PluginSettings) => void;
 }
 
 interface StatusState {
@@ -34,10 +36,11 @@ interface StatusState {
   error: boolean;
 }
 
-type AchievementFilter = "all" | "unlocked" | "locked";
+type AchievementFilter = "all" | "unlocked" | "locked" | "rare";
 
 const ACHIEVEMENT_PAGE_SIZE = 10;
-const ACHIEVEMENT_FILTERS: AchievementFilter[] = ["all", "unlocked", "locked"];
+const ACHIEVEMENT_FILTERS: AchievementFilter[] = ["all", "unlocked", "locked", "rare"];
+const STATUS_POLL_INTERVAL_MS = 4000;
 
 const LANGUAGE_LABELS: Record<Language, string> = {
   en: "English",
@@ -50,7 +53,10 @@ const languageOptions = SUPPORTED_LANGUAGES.map((language) => ({
 const STATUS_COLORS = {
   active: "#4caf50",
   warning: "#ff9800",
+  gold: "#ffc83d",
 };
+const RARE_GLOW =
+  "rgba(255, 184, 78, 0.6) 0 0 2px 1px, rgba(255, 184, 78, 0.4) 0 0 16px 1px";
 const STATUS_STYLES = {
   status: { fontSize: 13 },
   warning: { fontSize: 12, color: STATUS_COLORS.warning },
@@ -63,27 +69,61 @@ const STATUS_STYLES = {
   refreshing: { fontSize: 12, opacity: 0.7 },
 } satisfies Record<string, CSSProperties>;
 const ACHIEVEMENT_STYLES = {
+  progressHeader: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
+  progressDetails: {
+    minWidth: 0,
+    flex: 1,
+  },
+  progressRing: {
+    width: 58,
+    height: 58,
+    borderRadius: "50%",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  progressRingInner: {
+    width: 46,
+    height: 46,
+    borderRadius: "50%",
+    backgroundColor: "rgba(15, 25, 35, 0.85)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  gameTitle: {
+    fontSize: 14,
+    fontWeight: 600,
+    marginBottom: 4,
+  },
   summaryRow: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
     fontSize: 13,
-    marginBottom: 6,
+    marginBottom: 2,
   },
-  progressTrack: {
-    width: "100%",
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
-    overflow: "hidden",
-    marginBottom: 10,
+  completedBadge: {
+    marginLeft: 6,
+    padding: "1px 6px",
+    borderRadius: 4,
+    backgroundColor: "rgba(255, 200, 61, 0.16)",
+    color: STATUS_COLORS.gold,
+    fontSize: 11,
+    fontWeight: 600,
   },
-  progressFill: {
-    height: "100%",
-    borderRadius: 3,
-    backgroundColor: STATUS_COLORS.active,
-    transition: "width 0.2s ease",
+  rareSummary: {
+    fontSize: 11,
+    color: STATUS_COLORS.gold,
+    marginTop: 2,
   },
   message: { fontSize: 12, opacity: 0.85 },
   achievementRow: { width: "100%", paddingTop: 4, paddingBottom: 4 },
@@ -107,6 +147,7 @@ const ACHIEVEMENT_STYLES = {
     fontSize: 20,
   },
   lockedIcon: { filter: "grayscale(1)", opacity: 0.5 },
+  rareIcon: { boxShadow: RARE_GLOW },
   content: { minWidth: 0, flex: 1 },
   titleRow: {
     display: "flex",
@@ -132,6 +173,7 @@ const ACHIEVEMENT_STYLES = {
     opacity: 0.7,
   },
   unlockedMeta: { color: STATUS_COLORS.active, opacity: 1 },
+  rareMeta: { color: STATUS_COLORS.gold, opacity: 1 },
 } satisfies Record<string, CSSProperties>;
 
 function formatUnlockTime(value: string, lang: Language): string {
@@ -157,25 +199,24 @@ function AchievementRow({
   const hiddenLocked = achievement.hidden && !achievement.unlocked;
   const name = hiddenLocked ? t.achievementsHidden : achievement.name;
   const description = hiddenLocked ? t.achievementsHiddenDesc : achievement.description;
+  const rarityText = formatRarityPercent(achievement.rarity);
+  const rareUnlocked = isRareAchievement(achievement.rarity, achievement.unlocked);
+  const rareLabel =
+    rarityText && isRareAchievement(achievement.rarity, true)
+      ? ` ${t.achievementsRare}`
+      : "";
+  const iconStyle = {
+    ...ACHIEVEMENT_STYLES.icon,
+    ...(achievement.unlocked ? {} : ACHIEVEMENT_STYLES.lockedIcon),
+    ...(rareUnlocked ? ACHIEVEMENT_STYLES.rareIcon : {}),
+  };
 
   return (
     <div style={ACHIEVEMENT_STYLES.item}>
       {achievement.icon_url ? (
-        <img
-          src={achievement.icon_url}
-          alt=""
-          style={{
-            ...ACHIEVEMENT_STYLES.icon,
-            ...(achievement.unlocked ? {} : ACHIEVEMENT_STYLES.lockedIcon),
-          }}
-        />
+        <img src={achievement.icon_url} alt="" style={iconStyle} />
       ) : (
-        <div
-          style={{
-            ...ACHIEVEMENT_STYLES.icon,
-            ...(achievement.unlocked ? {} : ACHIEVEMENT_STYLES.lockedIcon),
-          }}
-        >
+        <div style={iconStyle}>
           <FaTrophy />
         </div>
       )}
@@ -209,18 +250,31 @@ function AchievementRow({
             ...(achievement.unlocked ? ACHIEVEMENT_STYLES.unlockedMeta : {}),
           }}
         >
-          {achievement.unlocked
-            ? achievement.unlock_time
-              ? formatUnlockTime(achievement.unlock_time, lang)
-              : t.achievementsUnlockedSuffix
-            : t.achievementsNotUnlocked}
+          <span>
+            {achievement.unlocked
+              ? achievement.unlock_time
+                ? formatUnlockTime(achievement.unlock_time, lang)
+                : t.achievementsUnlockedSuffix
+              : t.achievementsNotUnlocked}
+          </span>
+          {rarityText && (
+            <span style={rareLabel ? ACHIEVEMENT_STYLES.rareMeta : undefined}>
+              • {rarityText}
+              {rareLabel}
+            </span>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
+export function PluginContent({
+  lang,
+  onLanguageChange,
+  settings,
+  onSettingsChange,
+}: PluginContentProps) {
   const t = translations[lang];
   const [statusState, setStatusState] = useState<StatusState>({
     status: null,
@@ -238,12 +292,14 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
   const [visibleAchievementCount, setVisibleAchievementCount] =
     useState(ACHIEVEMENT_PAGE_SIZE);
   const mounted = useRef(false);
+  const statusRef = useRef<PluginStatus | null>(null);
 
   const refreshStatus = useCallback(async () => {
     setStatusState((current) => ({ ...current, loading: true, error: false }));
 
     try {
       const status = await getPluginStatus();
+      statusRef.current = status;
       if (mounted.current) {
         setStatusState({ status, loading: false, error: false });
       }
@@ -281,6 +337,26 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
     }
   }, []);
 
+  const pollStatus = useCallback(async () => {
+    const previousStatus = statusRef.current;
+    try {
+      const status = await getPluginStatus();
+      if (!mounted.current) {
+        return;
+      }
+      statusRef.current = status;
+      setStatusState({ status, loading: false, error: false });
+      if (
+        previousStatus &&
+        previousStatus.active_client_id !== status.active_client_id
+      ) {
+        void loadAchievements(true);
+      }
+    } catch (error: unknown) {
+      console.error("Failed to poll plugin status:", error);
+    }
+  }, [loadAchievements]);
+
   useEffect(() => {
     mounted.current = true;
     void refreshStatus();
@@ -296,6 +372,7 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
             }
             return {
               ...current,
+              game_title: data.game_title ?? current.game_title,
               achievements: current.achievements.map((achievement) =>
                 achievement.key === data.key
                   ? {
@@ -303,6 +380,7 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
                       name: data.title || achievement.name,
                       description: data.description ?? achievement.description,
                       icon_url: data.icon_url || achievement.icon_url,
+                      rarity: data.rarity ?? achievement.rarity,
                       unlocked: true,
                       unlock_time: unlockTime,
                     }
@@ -320,24 +398,57 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
     };
   }, [refreshStatus, loadAchievements]);
 
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      void pollStatus();
+    }, STATUS_POLL_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [pollStatus]);
+
   const handleLanguageChange = async (language: Language) => {
     await onLanguageChange(language);
     void loadAchievements(true);
   };
 
   const triggerTestToast = () => {
-    toaster.toast({
-      title: t.testAchievementName,
-      body: t.testAchievementDesc,
-      icon: <FaTrophy />,
-      duration: ACHIEVEMENT_TOAST_DURATION_MS,
-      sound: ACHIEVEMENT_TOAST_SOUND,
-    });
+    showAchievementToast(
+      {
+        key: "TEST_ACHIEVEMENT",
+        title: t.testAchievementName,
+        description: t.testAchievementDesc,
+        rarity: 7.5,
+        game_title: t.testGameName,
+        unlocked_count: 7,
+        total_count: 42,
+      },
+      lang,
+      { ...settings, notificationsEnabled: true },
+    );
+  };
+
+  const triggerCompletionTestToast = () => {
+    showAchievementToast(
+      {
+        key: "TEST_COMPLETION",
+        title: t.testAchievementName,
+        description: t.testAchievementDesc,
+        rarity: 1.2,
+        game_title: t.testGameName,
+        unlocked_count: 42,
+        total_count: 42,
+        completed: true,
+      },
+      lang,
+      { ...settings, notificationsEnabled: true },
+    );
   };
 
   const achievements = achievementsData?.achievements ?? [];
   const unlockedCount = achievements.filter(
     (achievement) => achievement.unlocked,
+  ).length;
+  const rareUnlockedCount = achievements.filter((achievement) =>
+    isRareAchievement(achievement.rarity, achievement.unlocked),
   ).length;
   const progressPercent =
     achievements.length > 0 ? (unlockedCount / achievements.length) * 100 : 0;
@@ -359,14 +470,17 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
     if (filter === "locked") {
       return !achievement.unlocked;
     }
+    if (filter === "rare") {
+      return isRareAchievement(achievement.rarity, true);
+    }
     return true;
   });
-  const filterLabel =
-    filter === "unlocked"
-      ? t.achievementsFilterUnlocked
-      : filter === "locked"
-        ? t.achievementsFilterLocked
-        : t.achievementsFilterAll;
+  const filterLabel = {
+    all: t.achievementsFilterAll,
+    unlocked: t.achievementsFilterUnlocked,
+    locked: t.achievementsFilterLocked,
+    rare: t.achievementsFilterRare,
+  }[filter];
   const cycleFilter = () => {
     const currentIndex = ACHIEVEMENT_FILTERS.indexOf(filter);
     const nextFilter =
@@ -374,6 +488,7 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
     setFilter(nextFilter);
     setVisibleAchievementCount(ACHIEVEMENT_PAGE_SIZE);
   };
+  const completed = achievements.length > 0 && unlockedCount === achievements.length;
   const showStaleWarning =
     achievements.length > 0 &&
     (achievementsRequestFailed || achievementsData?.error === "fetch_failed");
@@ -408,19 +523,45 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
             <>
               <PanelSectionRow>
                 <div style={{ width: "100%" }}>
-                  <div style={ACHIEVEMENT_STYLES.summaryRow}>
-                    <span>
-                      {unlockedCount} / {achievements.length}{" "}
-                      {t.achievementsUnlockedSuffix}
-                    </span>
-                  </div>
-                  <div style={ACHIEVEMENT_STYLES.progressTrack}>
+                  <div style={ACHIEVEMENT_STYLES.progressHeader}>
                     <div
                       style={{
-                        ...ACHIEVEMENT_STYLES.progressFill,
-                        width: `${progressPercent}%`,
+                        ...ACHIEVEMENT_STYLES.progressRing,
+                        background: `conic-gradient(${
+                          completed ? STATUS_COLORS.gold : STATUS_COLORS.active
+                        } ${progressPercent}%, rgba(255, 255, 255, 0.16) 0)`,
                       }}
-                    />
+                    >
+                      <div style={ACHIEVEMENT_STYLES.progressRingInner}>
+                        {Math.round(progressPercent)}%
+                      </div>
+                    </div>
+                    <div style={ACHIEVEMENT_STYLES.progressDetails}>
+                      {achievementsData.game_title && (
+                        <div style={ACHIEVEMENT_STYLES.gameTitle}>
+                          {achievementsData.game_title}
+                        </div>
+                      )}
+                      <div style={ACHIEVEMENT_STYLES.summaryRow}>
+                        <span>
+                          {unlockedCount} / {achievements.length}{" "}
+                          {t.achievementsUnlockedSuffix}
+                          {completed && (
+                            <span style={ACHIEVEMENT_STYLES.completedBadge}>
+                              {t.achievementsCompleted}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {rareUnlockedCount > 0 && (
+                        <div style={ACHIEVEMENT_STYLES.rareSummary}>
+                          {t.achievementsRareCount.replace(
+                            "{count}",
+                            String(rareUnlockedCount),
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </PanelSectionRow>
@@ -525,6 +666,27 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
             onChange={(option) => void handleLanguageChange(option.data)}
           />
         </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label={t.notificationsEnabledLabel}
+            description={t.notificationsEnabledDesc}
+            checked={settings.notificationsEnabled}
+            onChange={(checked) =>
+              onSettingsChange({ ...settings, notificationsEnabled: checked })
+            }
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label={t.soundEnabledLabel}
+            description={t.soundEnabledDesc}
+            checked={settings.soundEnabled}
+            disabled={!settings.notificationsEnabled}
+            onChange={(checked) =>
+              onSettingsChange({ ...settings, soundEnabled: checked })
+            }
+          />
+        </PanelSectionRow>
       </PanelSection>
 
       <PanelSection title={t.statusTitle}>
@@ -594,6 +756,11 @@ export function PluginContent({ lang, onLanguageChange }: PluginContentProps) {
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={triggerTestToast}>
             {t.testButton}
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={triggerCompletionTestToast}>
+            {t.testCompletionButton}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>

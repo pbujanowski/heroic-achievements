@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { PluginContent } from "./components/PluginContent";
 import { showAchievementToast } from "./notifications";
+import { loadSettings, type PluginSettings, saveSettings } from "./settings";
 import { isLanguage, type Language, translations } from "./translations";
 
 const STORAGE_KEY = "heroic_achievements_lang";
@@ -29,6 +30,13 @@ export default definePlugin(() => {
     currentLang = "en";
   }
 
+  let currentSettings = loadSettings();
+
+  const handleSettingsChange = (newSettings: PluginSettings) => {
+    currentSettings = newSettings;
+    saveSettings(newSettings);
+  };
+
   const syncLanguage = async (language: Language) => {
     try {
       await setPluginLanguage(language);
@@ -48,19 +56,32 @@ export default definePlugin(() => {
   const listener = addEventListener<[data: AchievementEvent]>(
     ACHIEVEMENT_EVENT_NAME,
     (data) => {
-      showAchievementToast(data, currentLang);
+      showAchievementToast(data, currentLang, currentSettings);
     },
   );
 
   const PluginPanel = () => {
     const [lang, setLangState] = useState<Language>(currentLang);
+    const [settings, setSettings] = useState<PluginSettings>(currentSettings);
 
     const updateLang = async (newLang: Language) => {
       await handleLanguageChange(newLang);
       setLangState(newLang);
     };
 
-    return <PluginContent lang={lang} onLanguageChange={updateLang} />;
+    const updateSettings = (newSettings: PluginSettings) => {
+      handleSettingsChange(newSettings);
+      setSettings(newSettings);
+    };
+
+    return (
+      <PluginContent
+        lang={lang}
+        onLanguageChange={updateLang}
+        settings={settings}
+        onSettingsChange={updateSettings}
+      />
+    );
   };
 
   return {

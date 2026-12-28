@@ -5,6 +5,7 @@ from typing import Optional, TextIO
 import decky
 from plugin_backend import comet
 from plugin_backend.gog_api import GOGAchievementService
+from plugin_backend.heroic_library import find_game_title
 from plugin_backend.heroic_state import find_running_gog_client_id
 from plugin_backend.models import (
     AchievementCache,
@@ -57,6 +58,7 @@ class Plugin:
         return {
             "running": watcher_running,
             "active_log": self.active_log_path if watcher_running else None,
+            "active_client_id": self.current_client_id if watcher_running else None,
             "configured_files": found_logs,
         }
 
@@ -68,6 +70,9 @@ class Plugin:
 
     def _find_running_gog_client_id(self) -> Optional[str]:
         return find_running_gog_client_id()
+
+    def _find_game_title(self, client_id: Optional[str]) -> Optional[str]:
+        return find_game_title(client_id, logger=decky.logger)
 
     def _update_active_game(self) -> Optional[str]:
         active_client_id = self._find_running_gog_client_id()
@@ -98,15 +103,18 @@ class Plugin:
         if not client_id:
             return {
                 "client_id": None,
+                "game_title": None,
                 "achievements": [],
                 "error": "no_active_game",
             }
 
-        result = await loop.run_in_executor(
-            None, self.gog_api.get_game_achievements, client_id
+        game_title, result = await asyncio.gather(
+            loop.run_in_executor(None, self._find_game_title, client_id),
+            loop.run_in_executor(None, self.gog_api.get_game_achievements, client_id),
         )
         return {
             "client_id": client_id,
+            "game_title": game_title,
             "achievements": result["achievements"],
             "error": result["error"],
         }
@@ -188,13 +196,24 @@ class Plugin:
                                 self.current_client_id, achievement.key
                             )
                             loop = asyncio.get_running_loop()
-                            metadata = await loop.run_in_executor(
-                                None,
-                                self.get_achievement_metadata,
-                                self.current_client_id,
-                                achievement.key,
-                                achievement.fallback_name,
+                            metadata, game_title = await asyncio.gather(
+                                loop.run_in_executor(
+                                    None,
+                                    self.get_achievement_metadata,
+                                    self.current_client_id,
+                                    achievement.key,
+                                    achievement.fallback_name,
+                                ),
+                                loop.run_in_executor(
+                                    None,
+                                    self._find_game_title,
+                                    self.current_client_id,
+                                ),
                             )
+                            progress = self.gog_api.get_achievement_progress(
+                                self.current_client_id
+                            )
+                            unlocked_count, total_count = progress or (0, 0)
 
                             payload: AchievementEventPayload = {
                                 "key": achievement.key,
@@ -202,6 +221,12 @@ class Plugin:
                                 "description": metadata["description"],
                                 "icon_url": metadata["icon_url"],
                                 "unlock_time": unlock_time,
+                                "rarity": metadata["rarity"],
+                                "game_title": game_title,
+                                "unlocked_count": unlocked_count,
+                                "total_count": total_count,
+                                "completed": total_count > 0
+                                and unlocked_count == total_count,
                             }
                             await decky.emit(ACHIEVEMENT_EVENT_NAME, payload)
                     else:
